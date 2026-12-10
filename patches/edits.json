@@ -1,0 +1,324 @@
+{
+  "format": 1,
+  "files": {
+    "runtime/dispatch.c": [
+      [
+        1212,
+        0,
+        "coop_net.h\"\n#include \""
+      ],
+      [
+        9766,
+        0,
+        "pc == 0x700088c340ull, 0)) coop_net_mission_frame(c->x[0]);\n    if (__builtin_expect(c->"
+      ]
+    ],
+    "runtime/ov_input.c": [
+      [
+        926,
+        0,
+        ".h\"\n#include \"coop_net"
+      ],
+      [
+        2798,
+        0,
+        "("
+      ],
+      [
+        2822,
+        0,
+        ") || coop_net_synced()"
+      ],
+      [
+        5223,
+        0,
+        "nt role = coop_net_role();   // online co-op (coop_net.c): free play until both players start the lockstep from F1\n    coop_net_tick();\n    int act = role && coop_net_synced();   // lockstep: host = player 1 local, guest = player 2 local\n    i"
+      ],
+      [
+        5226,
+        0,
+        "role && "
+      ],
+      [
+        5230,
+        0,
+        "2"
+      ],
+      [
+        5233,
+        0,
+        "   // npad id 1: player 2"
+      ],
+      [
+        5274,
+        0,
+        "        if (act) {\n            if (role == COOP_GUEST) {\n        "
+      ],
+      [
+        5343,
+        0,
+        "            if (!coop_net_local_ok()) s->buttons = 0, s->lx = s->ly = s->rx = s->ry = 0;\n            "
+      ],
+      [
+        5344,
+        0,
+        "\n            coop_net_step(1, role == COOP_GUEST, &s->buttons, &s->lx, &s->ly, &s->rx, &s->ry);\n        }   // free play: player 2 is connected but idle\n        return 1;\n    }\n    if (live) {\n        s->attributes = ATTR_CONNECTED;\n        if (act && role == COOP_GUEST) {   // player 1 is the host's pad\n            coop_net_step(0, 0, &s->buttons, &s->lx, &s->ly, &s->rx, &s->ry);\n        } else {\n            input_poll(&s->buttons, &s->lx, &s->ly, &s->rx, &s->ry);\n            if (!coop_net_local_ok()) s->buttons = 0, s->lx = s->ly = s->rx = s->ry = 0;\n            if (act) coop_net_step(0, 1, &s->buttons, &s->lx, &s->ly, &s->rx, &s->ry);\n        }\n    }\n    if (live && role && !act) coop_beast_mix(&s->buttons, &s->lx, &s->ly, &s->rx, &s->ry);"
+      ]
+    ],
+    "runtime/ui/menu.cpp": [
+      [
+        2776,
+        0,
+        "\nvoid tab_coop(float scale);          // ui/coop_tab.cpp"
+      ],
+      [
+        5310,
+        0,
+        "CHAR, EV_"
+      ],
+      [
+        5815,
+        0,
+        ", 0, 0}); }\nextern \"C\" void menu_event_char(unsigned c) { push({EV_CHAR, (int)c, 0"
+      ],
+      [
+        6812,
+        0,
+        "case EV_CHAR: io.AddInputCharacterUTF16((ImWchar16)e.a); break;\n        "
+      ],
+      [
+        20998,
+        0,
+        "OP, TAB_CO"
+      ],
+      [
+        60363,
+        0,
+        ",\n                                              UI_MENU_TAB_CHEATS"
+      ],
+      [
+        69377,
+        0,
+        "// Q and E are letters while a text field is being typed in\n    bool typing = ImGui::GetIO().WantTextInput;\n    "
+      ],
+      [
+        69413,
+        0,
+        "||"
+      ],
+      [
+        69414,
+        8,
+        "typing"
+      ],
+      [
+        70316,
+        0,
+        " k == TAB_COOP ? \"Coop\" :"
+      ],
+      [
+        71780,
+        0,
+        "case TAB_COOP: tab_coop(scale); break;\n            "
+      ],
+      [
+        73844,
+        0,
+        ";\n\nextern \"C\" int coop_hud_wanted(void);                      // ui/coop_tab.cpp\nextern \"C\" void coop_hud_draw(float width, float height)"
+      ],
+      [
+        88748,
+        0,
+        " && !coop_hud_wanted()"
+      ],
+      [
+        90652,
+        0,
+        "\n    if (!open) coop_hud_draw((float)t->width, (float)t->height);   // the friend's health and gauges"
+      ]
+    ],
+    "runtime/ui/menu.h": [
+      [
+        2217,
+        0,
+        "char(unsigned c);   // typed text (one UTF-16 unit), for the menu's text fields\nvoid menu_event_"
+      ]
+    ],
+    "runtime/ui/menu_win.cpp": [
+      [
+        2572,
+        0,
+        "CHAR:\n        if (menu_is_open() && w >= 32 && w != 127) menu_event_char((unsigned)w);\n        return 0;\n    case WM_"
+      ]
+    ],
+    "build/win/generated/main/main_0001.c": [
+      [
+        928,
+        0,
+        "\n    { extern void coop_on_hit(Cpu *); coop_on_hit(c); }"
+      ]
+    ],
+    "build/win/generated/main/main_0004.c": [
+      [
+        424609,
+        0,
+        "\n    { extern int coop_on_despawn(uint64_t, uint64_t, uint64_t); if (coop_on_despawn(c->x[1], c->x[30], c->x[29])) return; }"
+      ]
+    ],
+    "build/win/generated/main/main_0008.c": [
+      [
+        898453,
+        0,
+        "\n    { extern int coop_on_step(Cpu *); if (coop_on_step(c)) return; }"
+      ]
+    ],
+    "build/win/generated/main/main_0022.c": [
+      [
+        20017,
+        0,
+        "\n    { extern int coop_on_motion(Cpu *); if (coop_on_motion(c)) return; }"
+      ]
+    ],
+    "build/win/generated/main/main_0029.c": [
+      [
+        1448312,
+        0,
+        "\n    { extern void coop_on_hp(Cpu *); coop_on_hp(c); }"
+      ]
+    ],
+    "build/win/generated/main/main_0031.c": [
+      [
+        148843,
+        0,
+        "\n    { extern void coop_on_hp(Cpu *); coop_on_hp(c); }"
+      ],
+      [
+        400878,
+        0,
+        "\n    { extern void coop_on_hp(Cpu *); coop_on_hp(c); }"
+      ],
+      [
+        820254,
+        0,
+        "\n    { extern void coop_on_hp(Cpu *); coop_on_hp(c); }"
+      ],
+      [
+        964284,
+        0,
+        "\n    { extern void coop_on_hp(Cpu *); coop_on_hp(c); }"
+      ],
+      [
+        1240379,
+        0,
+        "\n    { extern void coop_on_hp(Cpu *); coop_on_hp(c); }"
+      ],
+      [
+        1416522,
+        0,
+        "\n    { extern void coop_on_hp(Cpu *); coop_on_hp(c); }"
+      ]
+    ],
+    "build/win/generated/main/main_0082.c": [
+      [
+        447428,
+        0,
+        "\n    { extern int coop_on_ko(Cpu *); if (coop_on_ko(c)) return; }"
+      ]
+    ],
+    "build/win/generated/main/main_0084.c": [
+      [
+        466073,
+        0,
+        "\n    { extern int coop_on_squad(Cpu *); if (coop_on_squad(c)) return; }"
+      ],
+      [
+        2171141,
+        0,
+        " { extern int coop_on_event_check(Cpu *); if (coop_on_event_check(c)) return; }"
+      ]
+    ],
+    "build/win/generated/main/main_0085.c": [
+      [
+        3280,
+        0,
+        " { extern void coop_on_event_cmd(Cpu *); coop_on_event_cmd(c); }"
+      ]
+    ],
+    "build/win/generated/main/main_0086.c": [
+      [
+        9243,
+        0,
+        "{ extern uint32_t coop_on_switch(uint64_t, uint32_t, uint32_t); uint32_t s_ = coop_on_switch(c->x[19], (uint32_t)c->x[24], (uint32_t)c->x[23]); if (s_ > 3) goto L_7000704f48; c->x[23] = s_; }\n    "
+      ]
+    ],
+    "build/win/generated/main/main_0092.c": [
+      [
+        126783,
+        0,
+        "\n    { extern int coop_keep_unit(uint32_t, uint64_t); if (coop_keep_unit((uint32_t)c->x[0], c->x[30])) return; }"
+      ]
+    ],
+    "build/win/generated/main/main_0097.c": [
+      [
+        388,
+        0,
+        "\n    { extern void coop_on_battle_setup(Cpu *); coop_on_battle_setup(c); }"
+      ]
+    ],
+    "build/win/generated/main/main_0106.c": [
+      [
+        2335,
+        0,
+        "\n    { extern void coop_motion_frame(Cpu *); coop_motion_frame(c); }"
+      ],
+      [
+        47097,
+        0,
+        "\n    { extern uint32_t coop_on_switch(uint64_t, uint32_t, uint32_t); x9 = coop_on_switch(c->x[26], (uint32_t)c->x[21], (uint32_t)x9); if (x9 > 3) goto L_7000859228; }"
+      ]
+    ],
+    "build/win/generated/main/main_0107.c": [
+      [
+        530834,
+        0,
+        "{ extern void coop_before_mission_record(Cpu *); coop_before_mission_record(c); }\n    "
+      ],
+      [
+        530996,
+        0,
+        "\n    { extern void coop_after_mission_record(Cpu *); coop_after_mission_record(c); }"
+      ]
+    ],
+    "build/win/generated/main/main_0168.c": [
+      [
+        706593,
+        0,
+        " { extern int coop_net_role(void); if (coop_net_role()) goto L_7000e6625c; }"
+      ]
+    ],
+    "build/win/generated/main/main_0287.c": [
+      [
+        2923490,
+        0,
+        " { extern uint64_t coop_label_color(uint64_t, uint64_t); x0 = coop_label_color(c->x[0], x0); }"
+      ],
+      [
+        2923816,
+        0,
+        " { extern uint64_t coop_label_color(uint64_t, uint64_t); x0 = coop_label_color(c->x[0], x0); }"
+      ]
+    ],
+    "build/win/generated/main/main_0288.c": [
+      [
+        4025,
+        0,
+        " { extern uint64_t coop_label_color(uint64_t, uint64_t); x0 = coop_label_color(c->x[0], x0); }"
+      ],
+      [
+        4351,
+        0,
+        " { extern uint64_t coop_label_color(uint64_t, uint64_t); x0 = coop_label_color(c->x[0], x0); }"
+      ]
+    ]
+  }
+}

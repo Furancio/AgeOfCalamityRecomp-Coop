@@ -1,0 +1,583 @@
+// Source-only installer: builds the co-op executable from the player's own Recomp files.
+// Compiler avec construire.ps1 (csc du .NET Framework, présent sur tout Windows 10/11 ; C# 5).
+using System;
+using System.Collections.Generic;
+using System.Diagnostics;
+using System.Drawing;
+using System.IO;
+using System.IO.Compression;
+using System.Reflection;
+using System.Security.Cryptography;
+using System.Text;
+using System.Threading;
+using System.Windows.Forms;
+
+static class Setup
+{
+    public const string ModExe = "AgeOfCalamityRecomp-coop.exe";
+    public const string BaseExe = "AgeOfCalamityRecomp.exe";
+    public const string Shortcut = "AoC Coop.lnk";
+    public const string RuleName = "AoC Coop";
+    public const string VersionFile = "coop-version.txt";   // version installée, à côté de l'exe du mod
+    const string BuildId = "C3CF52BF2B05D731";   // jeu 1.3.0 : début de l'identifiant dans exefs\main (octet 0x40)
+
+    [STAThread]
+    static int Main(string[] args)
+    {
+        Application.EnableVisualStyles();
+        Application.SetCompatibleTextRenderingDefault(false);
+        // Essais automatiques : --test <dossier> installe sans raccourci ni pare-feu ; --image <fichier> dessine la fenêtre.
+        if (args.Length == 2 && args[0] == "--test")
+        {
+            try
+            {
+                string d = Resolve(args[1]);
+                if (d == null) throw new Exception("Folder rejected: " + Why(args[1]));
+                Install(d, true, delegate(string s) { Console.WriteLine(s); });
+                return 0;
+            }
+            catch (Exception e) { Console.WriteLine("ERROR: " + e.Message); return 1; }
+        }
+        if (args.Length == 2 && args[0] == "--detect")
+        {
+            string found = FindGame();
+            File.WriteAllText(args[1], found ?? "");
+            return found == null ? 1 : 0;
+        }
+        SetupForm f = new SetupForm();
+        if (args.Length == 2 && args[0] == "--image")
+        {
+            f.Show();
+            for (int i = 0; i < 50; i++) { Application.DoEvents(); Thread.Sleep(20); }
+            using (Bitmap b = new Bitmap(f.Width, f.Height))
+            {
+                f.DrawToBitmap(b, new Rectangle(0, 0, f.Width, f.Height));
+                b.Save(args[1]);
+            }
+            return 0;
+        }
+        Application.Run(f);
+        return 0;
+    }
+
+    // Pourquoi ce dossier ne convient pas, ou null s'il convient.
+    public static string Why(string dir)
+    {
+        try
+        {
+            if (string.IsNullOrEmpty(dir) || !Directory.Exists(dir)) return "This folder does not exist.";
+            if (!File.Exists(Path.Combine(dir, BaseExe)))
+            {
+                // dossier du recomp lui-même : donner la raison du dossier du jeu qu'il contient
+                string inner = Path.Combine(dir, "dist\\AgeOfCalamityRecomp");
+                // jamais null ici : ce dossier-ci ne doit pas être accepté
+                string reason = File.Exists(Path.Combine(inner, BaseExe)) ? Why(inner) : null;
+                return reason ?? BaseExe + " was not found in this folder.";
+            }
+            string main = Path.Combine(dir, "exefs\\main");
+            if (!File.Exists(main)) return "The game installation is incomplete (exefs\\main is missing).";
+            byte[] id = new byte[8];
+            using (FileStream s = File.OpenRead(main))
+            {
+                s.Position = 0x40;
+                if (s.Read(id, 0, 8) != 8) return "Cannot read exefs\\main.";
+            }
+            string found = BitConverter.ToString(id).Replace("-", "");
+            if (found != BuildId) return "Unsupported game version. Version 1.3.0 is required.";
+            // le mod est compilé pour un recomp précis : <recomp>\VERSION, deux dossiers au-dessus de dist\AgeOfCalamityRecomp
+            string version = Path.GetFullPath(Path.Combine(dir, "..\\..\\VERSION"));
+            if (File.Exists(version) && File.ReadAllText(version).Trim() != "0.5.9")
+                return "Recomp 0.5.9 is required (found: " + File.ReadAllText(version).Trim() + "). Please update it first.";
+            return null;
+        }
+        catch (Exception e) { return e.Message; }
+    }
+
+    // Accepte aussi le dossier parent (celui qui contient dist\AgeOfCalamityRecomp).
+    public static string Resolve(string dir)
+    {
+        if (string.IsNullOrEmpty(dir)) return null;
+        dir = dir.Trim().Trim('"');
+        string[] tries = { dir, Path.Combine(dir, "dist\\AgeOfCalamityRecomp"), Path.Combine(dir, "AgeOfCalamityRecomp") };
+        foreach (string t in tries)
+            if (Why(t) == null) return Path.GetFullPath(t).TrimEnd('\\');
+        return null;
+    }
+
+    public static string FindGame()
+    {
+        List<string> tries = new List<string>();
+        string standard = Resolve(Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "AgeOfCalamityRecomp"));
+        if (standard != null) return standard;
+        tries.Add(Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles), "AgeOfCalamityRecomp"));
+        tries.Add(Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ProgramFilesX86), "AgeOfCalamityRecomp"));
+        foreach (Process p in Process.GetProcesses())
+            if (p.ProcessName.StartsWith("AgeOfCalamityRecomp", StringComparison.OrdinalIgnoreCase))
+                try { tries.Add(Path.GetDirectoryName(p.MainModule.FileName)); } catch { }
+        string[] places = {
+            Environment.GetFolderPath(Environment.SpecialFolder.DesktopDirectory),
+            Environment.GetFolderPath(Environment.SpecialFolder.CommonDesktopDirectory),
+            Environment.GetFolderPath(Environment.SpecialFolder.Programs)
+        };
+        foreach (string place in places)
+            try
+            {
+                foreach (string lnk in Directory.GetFiles(place, "*Calamity*.lnk", SearchOption.AllDirectories))
+                {
+                    dynamic shell = Activator.CreateInstance(Type.GetTypeFromProgID("WScript.Shell"));
+                    dynamic link = shell.CreateShortcut(lnk);
+                    string target = link.TargetPath;
+                    if (!string.IsNullOrEmpty(target)) tries.Add(Path.GetDirectoryName(target));
+                }
+            }
+            catch { }
+        tries.Add(Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "AgeOfCalamityRecomp"));
+        foreach (string t in tries)
+        {
+            string r = Resolve(t);
+            if (r != null) return r;
+        }
+        foreach (DriveInfo d in DriveInfo.GetDrives())
+        {
+            if (d.DriveType != DriveType.Fixed || !d.IsReady) continue;
+            string r = Search(d.RootDirectory.FullName, 3);
+            if (r != null) return r;
+        }
+        return null;
+    }
+
+    static string Search(string dir, int depth)
+    {
+        try
+        {
+            foreach (string sub in Directory.GetDirectories(dir))
+            {
+                string name = Path.GetFileName(sub);
+                if (name.Equals("Windows", StringComparison.OrdinalIgnoreCase) || name.StartsWith("$")) continue;
+                if (name.IndexOf("Calamity", StringComparison.OrdinalIgnoreCase) >= 0)
+                {
+                    string r = Resolve(sub);
+                    if (r != null) return r;
+                }
+                if (depth > 1)
+                {
+                    string r = Search(sub, depth - 1);
+                    if (r != null) return r;
+                }
+            }
+        }
+        catch { }
+        return null;
+    }
+
+    public static bool GameRunning()
+    {
+        foreach (Process p in Process.GetProcesses())
+            if (p.ProcessName.StartsWith("AgeOfCalamityRecomp", StringComparison.OrdinalIgnoreCase) &&
+                p.ProcessName.IndexOf("Setup", StringComparison.OrdinalIgnoreCase) < 0) return true;
+        return false;
+    }
+
+    static string Resource(string name)
+    {
+        using (Stream s = Assembly.GetExecutingAssembly().GetManifestResourceStream(name))
+        using (StreamReader r = new StreamReader(s)) return r.ReadToEnd().Trim();
+    }
+
+    public static string Version { get { return Resource("version.txt"); } }
+
+    // null : mod absent ; "" : installé par une version qui ne notait pas son numéro.
+    public static string InstalledVersion(string game)
+    {
+        if (!File.Exists(Path.Combine(game, ModExe))) return null;
+        try { return File.ReadAllLines(Path.Combine(game, VersionFile))[0].Trim(); }
+        catch { return ""; }
+    }
+
+    static void CopyFolder(string from, string to)
+    {
+        Directory.CreateDirectory(to);
+        foreach (string f in Directory.GetFiles(from)) File.Copy(f, Path.Combine(to, Path.GetFileName(f)), true);
+        foreach (string d in Directory.GetDirectories(from)) CopyFolder(d, Path.Combine(to, Path.GetFileName(d)));
+    }
+
+    static void ExtractSourcePackage(string directory)
+    {
+        using (Stream res = Assembly.GetExecutingAssembly().GetManifestResourceStream("source.zip"))
+        using (ZipArchive archive = new ZipArchive(res, ZipArchiveMode.Read))
+        {
+            string root = Path.GetFullPath(directory).TrimEnd(Path.DirectorySeparatorChar) + Path.DirectorySeparatorChar;
+            foreach (ZipArchiveEntry entry in archive.Entries)
+            {
+                string target = Path.GetFullPath(Path.Combine(directory, entry.FullName));
+                if (!target.StartsWith(root, StringComparison.OrdinalIgnoreCase)) throw new Exception("Invalid source package path.");
+                if (entry.FullName.EndsWith("/")) { Directory.CreateDirectory(target); continue; }
+                Directory.CreateDirectory(Path.GetDirectoryName(target));
+                using (Stream input = entry.Open())
+                using (FileStream output = new FileStream(target, FileMode.CreateNew, FileAccess.Write)) input.CopyTo(output);
+            }
+        }
+    }
+
+    public static void Install(string game, bool backup, Action<string> say)
+    {
+        string recomp = Path.GetFullPath(Path.Combine(game, "..", ".."));
+        string python = Path.Combine(recomp, "python", "python.exe");
+        if (!File.Exists(python)) throw new Exception("Recomp's bundled Python was not found. Select a complete Recomp 0.5.9 installation.");
+        string scratch = Path.Combine(Path.GetTempPath(), "AoCCoop-local-build-" + Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(scratch);
+        try
+        {
+            say("Preparing the source-only build; your game files stay on this PC.");
+            ExtractSourcePackage(scratch);
+            string built = Path.Combine(scratch, "AgeOfCalamityRecomp-coop.exe");
+            string script = Path.Combine(scratch, "tools", "build_local.py");
+            ProcessStartInfo info = new ProcessStartInfo(python, "\"" + script + "\" --recomp-root \"" + recomp + "\" --output \"" + built + "\"");
+            info.WorkingDirectory = scratch;
+            info.UseShellExecute = false; info.CreateNoWindow = true;
+            info.RedirectStandardOutput = true; info.RedirectStandardError = true;
+            using (Process process = new Process())
+            {
+                process.StartInfo = info;
+                process.OutputDataReceived += delegate(object sender, DataReceivedEventArgs e) { if (e.Data != null) say(e.Data); };
+                process.ErrorDataReceived += delegate(object sender, DataReceivedEventArgs e) { if (e.Data != null) say(e.Data); };
+                process.Start(); process.BeginOutputReadLine(); process.BeginErrorReadLine();
+                process.WaitForExit();
+                if (process.ExitCode != 0 || !File.Exists(built)) throw new Exception("Local build failed. Your existing installation was not changed.");
+            }
+            string hash;
+            using (SHA256 sha = SHA256.Create())
+            using (FileStream input = File.OpenRead(built)) hash = BitConverter.ToString(sha.ComputeHash(input)).Replace("-", "");
+            string save = Path.Combine(game, "profile\\save");
+            if (backup && Directory.Exists(save))
+            {
+                string to = Path.Combine(game, "coop-sauvegardes\\save-" + DateTime.Now.ToString("yyyy-MM-dd_HH-mm-ss"));
+                CopyFolder(save, to); say("Save backed up to " + to);
+            }
+            string dst = Path.Combine(game, ModExe);
+            string tempDst = dst + ".new-" + Guid.NewGuid().ToString("N");
+            File.Copy(built, tempDst, false);
+            try
+            {
+                if (File.Exists(dst))
+                {
+                    string prior = dst + ".previous-" + DateTime.Now.ToString("yyyyMMdd-HHmmss") + ".bak";
+                    File.Replace(tempDst, dst, prior);
+                    say("Previous co-op executable kept at " + prior);
+                }
+                else File.Move(tempDst, dst);
+            }
+            finally { if (File.Exists(tempDst)) File.Delete(tempDst); }
+            File.WriteAllLines(Path.Combine(game, VersionFile), new string[] { Version, hash });
+            say("Co-op built and installed locally (" + Version + ").");
+        }
+        finally { try { Directory.Delete(scratch, true); } catch { } }
+    }
+
+    public static void MakeShortcut(string game)
+    {
+        dynamic shell = Activator.CreateInstance(Type.GetTypeFromProgID("WScript.Shell"));
+        dynamic link = shell.CreateShortcut(Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.DesktopDirectory), Shortcut));
+        link.TargetPath = Path.Combine(game, ModExe);
+        link.WorkingDirectory = game;
+        link.Description = "Age of Calamity - Online Co-op";
+        link.Save();
+    }
+
+    // Demande les droits administrateur (fenêtre Windows), seulement pour le pare-feu.
+    public static bool Firewall(string game, bool allow)
+    {
+        string exe = Path.Combine(game, ModExe);
+        string cmd = "netsh advfirewall firewall delete rule name=all program=\"" + exe + "\"";
+        if (allow)
+            cmd += " & netsh advfirewall firewall add rule name=\"" + RuleName + "\" dir=in action=allow protocol=udp profile=any program=\"" + exe + "\"";
+        try
+        {
+            ProcessStartInfo i = new ProcessStartInfo("cmd.exe", "/c \"" + cmd + "\"");
+            i.Verb = "runas";
+            i.UseShellExecute = true;
+            i.WindowStyle = ProcessWindowStyle.Hidden;
+            using (Process p = Process.Start(i))
+            {
+                p.WaitForExit(30000);
+                return p.HasExited && (p.ExitCode == 0 || !allow);
+            }
+        }
+        catch { return false; }   // refusé
+    }
+
+    public static bool HasRadmin()
+    {
+        string[] roots = { Environment.GetEnvironmentVariable("ProgramFiles(x86)"), Environment.GetEnvironmentVariable("ProgramW6432") };
+        foreach (string r in roots)
+            if (!string.IsNullOrEmpty(r) && Directory.Exists(Path.Combine(r, "Radmin VPN"))) return true;
+        return false;
+    }
+
+    public static string CollectLogs(string game)
+    {
+        string logs = Path.Combine(game, "logs");
+        string zip = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.DesktopDirectory),
+                                  "AoC-Coop-logs-" + DateTime.Now.ToString("yyyy-MM-dd_HH-mm") + ".zip");
+        if (File.Exists(zip)) File.Delete(zip);
+        int n = 0;
+        using (ZipArchive a = ZipFile.Open(zip, ZipArchiveMode.Create))
+            foreach (string name in new string[] { "game.log", "game.1.log", "game.2.log" })
+            {
+                string f = Path.Combine(logs, name);
+                if (!File.Exists(f)) continue;
+                using (FileStream i = new FileStream(f, FileMode.Open, FileAccess.Read, FileShare.ReadWrite))
+                using (Stream o = a.CreateEntry(name, CompressionLevel.Optimal).Open()) i.CopyTo(o);
+                n++;
+            }
+        if (n == 0) { File.Delete(zip); throw new Exception("No logs found. Run the co-op game first."); }
+        return zip;
+    }
+}
+
+class SetupForm : Form
+{
+    TextBox folder = new TextBox(), report = new TextBox();
+    Label state = new Label();
+    CheckBox backup = new CheckBox(), shortcut = new CheckBox(), firewall = new CheckBox();
+    Button browse = new Button(), install = new Button(), play = new Button(), remove = new Button(), logs = new Button();
+    bool busy;
+    string seen;   // dernier dossier examiné
+
+    static readonly Color Accent = Color.FromArgb(229, 174, 87), Good = Color.FromArgb(122, 224, 195), Bad = Color.FromArgb(255, 158, 133);
+    static readonly Color Ink = Color.FromArgb(9, 25, 45), PanelColor = Color.FromArgb(13, 31, 54), Card = Color.FromArgb(18, 42, 69), Muted = Color.FromArgb(167, 190, 210);
+    Panel content = new Panel();
+
+    public SetupForm()
+    {
+        Text = "Age of Calamity | Online Co-op";
+        Font = new Font("Segoe UI", 9f);
+        AutoScaleDimensions = new SizeF(96, 96);
+        AutoScaleMode = AutoScaleMode.Dpi;
+        ClientSize = new Size(1000, 680);
+        FormBorderStyle = FormBorderStyle.FixedSingle;
+        MaximizeBox = false;
+        StartPosition = FormStartPosition.CenterScreen;
+        BackColor = Ink;
+        // Optional locally supplied artwork is never packaged in the public installer.
+        string background = Path.Combine(Path.GetDirectoryName(Application.ExecutablePath), "background.jpg");
+        if (File.Exists(background))
+        {
+            try { using (Image img = Image.FromFile(background)) BackgroundImage = new Bitmap(img); }
+            catch { /* Artwork is optional. */ }
+            BackgroundImageLayout = ImageLayout.Stretch;
+        }
+        if (BackgroundImage == null)
+        {
+            Label mark = Add(this, new Label(), "AOC", 680, 235, 280, 100);
+            mark.Font = new Font("Georgia", 52f, FontStyle.Bold); mark.ForeColor = Accent;
+            mark.TextAlign = ContentAlignment.MiddleCenter;
+            Label word = Add(this, new Label(), "O N L I N E   C O - O P", 680, 345, 280, 30);
+            word.ForeColor = Color.FromArgb(210, 225, 237); word.TextAlign = ContentAlignment.MiddleCenter;
+            Label note = Add(this, new Label(), "Two players. One adventure.", 680, 390, 280, 30);
+            note.ForeColor = Muted; note.TextAlign = ContentAlignment.MiddleCenter;
+        }
+
+        content.SetBounds(0, 0, 630, 680);
+        content.BackColor = PanelColor;
+        Controls.Add(content);
+        Label eyebrow = Add(content, new Label(), "A G E   O F   C A L A M I T Y    /    R E C O M P", 32, 24, 560, 19);
+        eyebrow.ForeColor = Accent; eyebrow.Font = new Font("Segoe UI", 8f, FontStyle.Bold);
+        Label heading = Add(content, new Label(), "ADVENTURE, TOGETHER.", 29, 48, 570, 40);
+        heading.ForeColor = Color.White; heading.Font = new Font("Georgia", 19f, FontStyle.Bold);
+        Label subtitle = Add(content, new Label(), "Source-only local builder    ·    Build " + Setup.Version, 33, 91, 560, 21);
+        subtitle.ForeColor = Muted;
+        Panel rule = new Panel(); rule.SetBounds(33, 122, 558, 2); rule.BackColor = Accent; content.Controls.Add(rule);
+
+        Title("01    GAME LOCATION", 142);
+        folder.SetBounds(33, 171, 445, 27); folder.BackColor = Card; folder.ForeColor = Color.White;
+        folder.BorderStyle = BorderStyle.FixedSingle; folder.TextChanged += delegate { Check(); }; content.Controls.Add(folder);
+        Button(browse, "BROWSE", 487, 169, 105, 30, Browse);
+        state.SetBounds(34, 204, 558, 36); state.ForeColor = Muted; content.Controls.Add(state);
+
+        Title("02    INSTALL OPTIONS", 248);
+        Option(backup, "Back up my save before installing (recommended)", 278);
+        Option(shortcut, "Create an AoC Coop desktop shortcut", 305);
+        Option(firewall, "Allow co-op through Windows Firewall (admin required)", 332);
+
+        Button(install, "INSTALL CO-OP", 33, 371, 218, 42, DoInstall);
+        install.BackColor = Accent; install.ForeColor = Ink; install.Font = new Font("Segoe UI", 10f, FontStyle.Bold);
+        Button(play, "PLAY CO-OP", 260, 371, 162, 42, DoPlay);
+        Button(remove, "UNINSTALL", 431, 371, 161, 42, DoRemove);
+
+        report.SetBounds(33, 425, 559, 56); report.Multiline = true; report.ReadOnly = true;
+        report.ScrollBars = ScrollBars.Vertical; report.BackColor = Ink; report.ForeColor = Color.FromArgb(207, 220, 230);
+        report.BorderStyle = BorderStyle.FixedSingle; content.Controls.Add(report);
+
+        Title("03    HOW TO PLAY", 499);
+        Label how = Add(content, new Label(),
+            "1   Both players need game 1.3.0, Recomp 0.5.9, this mod and Radmin VPN.\r\n" +
+            "2   Launch co-op, open F1 > Coop and choose your name.\r\n" +
+            "3   The host selects Host a game and shares their Radmin IP.\r\n" +
+            "4   The guest joins that IP and stays on the map; the host starts a mission.",
+            34, 530, 558, 94);
+        how.ForeColor = Color.FromArgb(210, 225, 237); how.Font = new Font("Segoe UI", 8.5f);
+        Button(logs, "EXPORT LOGS", 33, 635, 160, 28, DoLogs);
+        Label radmin = Add(content, new Label(), "", 207, 640, 385, 22);
+        radmin.TextAlign = ContentAlignment.TopRight;
+        bool has = Setup.HasRadmin();
+        radmin.Text = has ? "●  Radmin VPN detected" : "○  Radmin VPN not detected";
+        radmin.ForeColor = has ? Good : Muted; radmin.Font = new Font("Segoe UI", 8.5f);
+        Check();
+        Shown += delegate { Detect(); };
+    }
+
+    static Label Add(Control parent, Label l, string text, int x, int y, int w, int h)
+    {
+        l.Text = text; l.SetBounds(x, y, w, h); parent.Controls.Add(l); return l;
+    }
+
+    void Title(string text, int y)
+    {
+        Label l = Add(content, new Label(), text, 33, y, 560, 20);
+        l.Font = new Font("Segoe UI", 8.5f, FontStyle.Bold); l.ForeColor = Accent;
+    }
+
+    void Option(CheckBox b, string text, int y)
+    {
+        b.Text = text; b.Checked = true; b.SetBounds(34, y, 558, 23);
+        b.ForeColor = Color.FromArgb(220, 232, 241); b.FlatStyle = FlatStyle.Flat; content.Controls.Add(b);
+    }
+
+    void Button(Button b, string text, int x, int y, int w, int h, Action click)
+    {
+        b.Text = text; b.SetBounds(x, y, w, h); b.FlatStyle = FlatStyle.Flat;
+        b.FlatAppearance.BorderColor = Color.FromArgb(72, 103, 128); b.FlatAppearance.BorderSize = 1;
+        b.BackColor = Card; b.ForeColor = Color.FromArgb(230, 238, 245);
+        b.Font = new Font("Segoe UI", 8.5f, FontStyle.Bold); b.Click += delegate { click(); }; content.Controls.Add(b);
+    }
+
+    void Say(string s)
+    {
+        if (InvokeRequired) { Invoke(new Action<string>(Say), s); return; }
+        report.AppendText(s + "\r\n");
+    }
+
+    string Game { get { return Setup.Resolve(folder.Text); } }
+
+    void Check()
+    {
+        string g = Game;
+        string version = g == null ? null : Setup.InstalledVersion(g);
+        bool installed = version != null, current = version == Setup.Version;
+        if (g != seen)
+        {
+            seen = g;
+            // mise à jour : le raccourci et la règle de pare-feu existent déjà, pas de fenêtre administrateur
+            shortcut.Checked = firewall.Checked = !installed;
+        }
+        install.Text = !installed ? "INSTALL CO-OP" : current ? "REINSTALL" : "UPDATE CO-OP";
+        if (folder.Text.Length == 0) { state.Text = "Searching for the game..."; state.ForeColor = Muted; }
+        else if (g == null) { state.Text = "Cannot use this folder: " + Setup.Why(folder.Text.Trim().Trim('"')); state.ForeColor = Bad; }
+        else
+        {
+            state.Text = !installed ? "Recomp found. Ready to build locally."
+                : current ? "The co-op mod is up to date (build " + version + ")."
+                : "Update available: installed " + (version.Length == 0 ? "an older build" : "build " + version) + ", this file has build " + Setup.Version + ".";
+            state.ForeColor = installed && !current ? Accent : Good;
+        }
+        install.Enabled = g != null && !busy;
+        play.Enabled = remove.Enabled = installed && !busy;
+        logs.Enabled = g != null && !busy;
+        browse.Enabled = folder.Enabled = !busy;
+    }
+
+    void Detect()
+    {
+        state.Text = "Looking for the game...";
+        Thread t = new Thread(delegate()
+        {
+            string found = null;
+            try { found = Setup.FindGame(); } catch { }
+            try { BeginInvoke(new Action(delegate { if (found != null && folder.Text.Length == 0) folder.Text = found; else Check(); })); } catch { }
+        });
+        t.SetApartmentState(ApartmentState.STA);
+        t.IsBackground = true;
+        t.Start();
+    }
+
+    void Browse()
+    {
+        using (FolderBrowserDialog d = new FolderBrowserDialog())
+        {
+            d.Description = "Select the folder containing AgeOfCalamityRecomp.exe";
+            if (Directory.Exists(folder.Text)) d.SelectedPath = folder.Text;
+            if (d.ShowDialog(this) == DialogResult.OK) folder.Text = Setup.Resolve(d.SelectedPath) ?? d.SelectedPath;
+        }
+    }
+
+    bool GameClosed()
+    {
+        while (Setup.GameRunning())
+            if (MessageBox.Show(this, "Please close the game before continuing.", Text, MessageBoxButtons.RetryCancel, MessageBoxIcon.Warning) != DialogResult.Retry)
+                return false;
+        return true;
+    }
+
+    void DoInstall()
+    {
+        string g = Game;
+        if (g == null || !GameClosed()) return;
+        busy = true;
+        Check();
+        report.Clear();
+        bool doBackup = backup.Checked, doShortcut = shortcut.Checked, doFirewall = firewall.Checked;
+        Thread t = new Thread(delegate()
+        {
+            try
+            {
+                Setup.Install(g, doBackup, Say);
+                if (doShortcut) { Setup.MakeShortcut(g); Say("Desktop shortcut created."); }
+                if (doFirewall)
+                    Say(Setup.Firewall(g, true) ? "Windows Firewall: co-op allowed."
+                        : "Windows Firewall was not changed. Allow access when Windows asks.");
+                Say("Done. Ready to play!");
+            }
+            catch (UnauthorizedAccessException) { Say("ERROR: Windows denied access. Run the installer as administrator."); }
+            catch (Exception e) { Say("ERROR: " + e.Message); }
+            BeginInvoke(new Action(delegate { busy = false; Check(); }));
+        });
+        t.SetApartmentState(ApartmentState.STA);
+        t.Start();
+    }
+
+    void DoPlay()
+    {
+        string g = Game;
+        if (g == null) return;
+        ProcessStartInfo i = new ProcessStartInfo(Path.Combine(g, Setup.ModExe));
+        i.WorkingDirectory = g;
+        try { Process.Start(i); }
+        catch (Exception e) { Say("Could not launch the game: " + e.Message); }
+    }
+
+    void DoRemove()
+    {
+        string g = Game;
+        if (g == null || !GameClosed()) return;
+        if (MessageBox.Show(this, "Remove the co-op mod? Your game and saves will be kept.", Text,
+                            MessageBoxButtons.YesNo, MessageBoxIcon.Question) != DialogResult.Yes) return;
+        try
+        {
+            if (firewall.Checked) Setup.Firewall(g, false);
+            File.Delete(Path.Combine(g, Setup.ModExe));
+            File.Delete(Path.Combine(g, Setup.VersionFile));
+            string l = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.DesktopDirectory), Setup.Shortcut);
+            if (File.Exists(l)) File.Delete(l);
+            Say("Co-op mod removed.");
+        }
+        catch (Exception e) { Say("ERROR: " + e.Message); }
+        Check();
+    }
+
+    void DoLogs()
+    {
+        try { Say("Logs saved to your desktop: " + Setup.CollectLogs(Game)); }
+        catch (Exception e) { Say("Logs: " + e.Message); }
+    }
+}

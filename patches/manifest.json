@@ -1,0 +1,137 @@
+{
+  "recomp_version": "0.5.9",
+  "files": {
+    "runtime/dispatch.c": {
+      "before": "b7b8545bac500c053a722d492c7160d94c310fe359978fd4824d75e9c07fc9bd",
+      "after": "c29211b6071c76e318e969c6681940d1718a41f95af85dcdd93568c2210c2d29",
+      "before_lf": "b7b8545bac500c053a722d492c7160d94c310fe359978fd4824d75e9c07fc9bd",
+      "after_lf": "c29211b6071c76e318e969c6681940d1718a41f95af85dcdd93568c2210c2d29"
+    },
+    "runtime/ov_input.c": {
+      "before": "a324e6d479084cf175184892fcdb90df95a9b9320f59df1f22166e8ad4454a77",
+      "after": "6d718f39927faf75fdb80d7727eb11666061088436bd5bc279c56a050fa2e222",
+      "before_lf": "a324e6d479084cf175184892fcdb90df95a9b9320f59df1f22166e8ad4454a77",
+      "after_lf": "6d718f39927faf75fdb80d7727eb11666061088436bd5bc279c56a050fa2e222"
+    },
+    "runtime/ui/menu.cpp": {
+      "before": "c5ffa6948c3217498e61599ecfa92938b5e15e2468aa66042cea0b9803188b85",
+      "after": "eb6354274f31e9306566f6d9a2edefed659b0f508ed1a7b260f86b6397350921",
+      "before_lf": "c5ffa6948c3217498e61599ecfa92938b5e15e2468aa66042cea0b9803188b85",
+      "after_lf": "eb6354274f31e9306566f6d9a2edefed659b0f508ed1a7b260f86b6397350921"
+    },
+    "runtime/ui/menu.h": {
+      "before": "678969d4a1112f7b0df61fa7248e4e8187e2114e1202f1f8f9edc7ac5191b0d3",
+      "after": "1c5115e445a2c7c1ae0b7f3c72dc112f71b1d96ce34c6baddf3b7e2d19e5ac49",
+      "before_lf": "678969d4a1112f7b0df61fa7248e4e8187e2114e1202f1f8f9edc7ac5191b0d3",
+      "after_lf": "1c5115e445a2c7c1ae0b7f3c72dc112f71b1d96ce34c6baddf3b7e2d19e5ac49"
+    },
+    "runtime/ui/menu_win.cpp": {
+      "before": "b79a77b7ff3fb59fd0e6e4c92f6716105a3be16cd5fb50818cc7d5832a6476f7",
+      "after": "01597382d74544104eca22fe36ee7f570599dd82b1fe630e1f47c182fbaf47b9",
+      "before_lf": "b79a77b7ff3fb59fd0e6e4c92f6716105a3be16cd5fb50818cc7d5832a6476f7",
+      "after_lf": "01597382d74544104eca22fe36ee7f570599dd82b1fe630e1f47c182fbaf47b9"
+    },
+    "build/win/generated/main/main_0001.c": {
+      "before": "e94f8bd5ba2b576dfc33e8776385e37f9381f277839c12de41d236df05d820af",
+      "after": "01f337626bea4f13c1f0daa74bd76ede8f7842096fef1604a25233b2fc612548",
+      "before_lf": "e94f8bd5ba2b576dfc33e8776385e37f9381f277839c12de41d236df05d820af",
+      "after_lf": "01f337626bea4f13c1f0daa74bd76ede8f7842096fef1604a25233b2fc612548"
+    },
+    "build/win/generated/main/main_0004.c": {
+      "before": "f786c7fc1f6acec4da780b15f643328d382d299a90ee7b96e62944171e585e53",
+      "after": "a85f1193280c4c00db2cc57deb2abaf23a6d4d5b5eed39ed53461203ae2eef38",
+      "before_lf": "f786c7fc1f6acec4da780b15f643328d382d299a90ee7b96e62944171e585e53",
+      "after_lf": "a85f1193280c4c00db2cc57deb2abaf23a6d4d5b5eed39ed53461203ae2eef38"
+    },
+    "build/win/generated/main/main_0008.c": {
+      "before": "d8ba5d85870f3e1b44e122155ee2b14ef30672c88a8f3b175e917ae14bf0a132",
+      "after": "1106e93dcf711a6782df1927c0f82d0f1ecb79d8dd92b328e9030360e17dd629",
+      "before_lf": "d8ba5d85870f3e1b44e122155ee2b14ef30672c88a8f3b175e917ae14bf0a132",
+      "after_lf": "1106e93dcf711a6782df1927c0f82d0f1ecb79d8dd92b328e9030360e17dd629"
+    },
+    "build/win/generated/main/main_0022.c": {
+      "before": "b12a5921c99f884857b621a29a9dd7837cb09101a4f0518ce95ec97a70708e61",
+      "after": "73bcc21e84f17510514db2e784cf025957387bcce0d2adb6d51bf677cd1c87bb",
+      "before_lf": "b12a5921c99f884857b621a29a9dd7837cb09101a4f0518ce95ec97a70708e61",
+      "after_lf": "73bcc21e84f17510514db2e784cf025957387bcce0d2adb6d51bf677cd1c87bb"
+    },
+    "build/win/generated/main/main_0029.c": {
+      "before": "e3f6619abb5f77a8a9b31147ce98e8e6bcc2df23286d9dc88353e270d1f03625",
+      "after": "4c8cbf29cfd66dce7e623a4f46df4ab5963ca9599ad186d898c03369bf183cfb",
+      "before_lf": "e3f6619abb5f77a8a9b31147ce98e8e6bcc2df23286d9dc88353e270d1f03625",
+      "after_lf": "4c8cbf29cfd66dce7e623a4f46df4ab5963ca9599ad186d898c03369bf183cfb"
+    },
+    "build/win/generated/main/main_0031.c": {
+      "before": "b6cf27d27db8ef48d12ff480fa639c406e17fe4f448ca549b55e057da7c78c2f",
+      "after": "7d2a24c8bba949e885c030ebbafee8d0709d7a59b0b5b4045b83405d773c190c",
+      "before_lf": "b6cf27d27db8ef48d12ff480fa639c406e17fe4f448ca549b55e057da7c78c2f",
+      "after_lf": "7d2a24c8bba949e885c030ebbafee8d0709d7a59b0b5b4045b83405d773c190c"
+    },
+    "build/win/generated/main/main_0082.c": {
+      "before": "4605fee58ed42c5f10c43f5db92876762509a78edf8229789b0aa2d7ca1edfc0",
+      "after": "b712e3cd072c6dde49d2e972b24213e6e494f66d631a3cb6e5cf112f77e99436",
+      "before_lf": "4605fee58ed42c5f10c43f5db92876762509a78edf8229789b0aa2d7ca1edfc0",
+      "after_lf": "b712e3cd072c6dde49d2e972b24213e6e494f66d631a3cb6e5cf112f77e99436"
+    },
+    "build/win/generated/main/main_0084.c": {
+      "before": "c0e540d67c3500540d29eb6496eb274068420a25252adfaf575b79d6cd83159d",
+      "after": "674a1efeca072d1358cba30c46388a192e05ee3a58365f346df8053561425d04",
+      "before_lf": "c0e540d67c3500540d29eb6496eb274068420a25252adfaf575b79d6cd83159d",
+      "after_lf": "674a1efeca072d1358cba30c46388a192e05ee3a58365f346df8053561425d04"
+    },
+    "build/win/generated/main/main_0085.c": {
+      "before": "b7d34010f409e4ed29c512e576c45b30d7c74c2afcb49ebfa09ebf29053b0353",
+      "after": "1b2fe47ab57436276aa3b79a2f9f5518bbc80af93d200b2e2353af89332b01de",
+      "before_lf": "b7d34010f409e4ed29c512e576c45b30d7c74c2afcb49ebfa09ebf29053b0353",
+      "after_lf": "1b2fe47ab57436276aa3b79a2f9f5518bbc80af93d200b2e2353af89332b01de"
+    },
+    "build/win/generated/main/main_0086.c": {
+      "before": "ac4e2b1fac91df97cd290ce47016fb4b37c6841ddbf3b3d2488ba66590ae3351",
+      "after": "da2e342f800ea8b527e1af67af1c4a09f0bd23dee512ec89870bfa79af4cfd01",
+      "before_lf": "ac4e2b1fac91df97cd290ce47016fb4b37c6841ddbf3b3d2488ba66590ae3351",
+      "after_lf": "da2e342f800ea8b527e1af67af1c4a09f0bd23dee512ec89870bfa79af4cfd01"
+    },
+    "build/win/generated/main/main_0092.c": {
+      "before": "f9553c5637431ec1b9790d879f4ff5ca56e26daf85b3bf1db8884272df90034a",
+      "after": "afd4d9794ee490b46d046a8b36a3acd8cac3cb784bd83fb578bab88f1be20044",
+      "before_lf": "f9553c5637431ec1b9790d879f4ff5ca56e26daf85b3bf1db8884272df90034a",
+      "after_lf": "afd4d9794ee490b46d046a8b36a3acd8cac3cb784bd83fb578bab88f1be20044"
+    },
+    "build/win/generated/main/main_0097.c": {
+      "before": "fff4d861a3e53cbaf766e6c582140ad5f397b35021ec3ee64711854794b46863",
+      "after": "04904620768f1dfd06d6cff78b0e195d455a7f30b3692c3c373c053dbced0da4",
+      "before_lf": "fff4d861a3e53cbaf766e6c582140ad5f397b35021ec3ee64711854794b46863",
+      "after_lf": "04904620768f1dfd06d6cff78b0e195d455a7f30b3692c3c373c053dbced0da4"
+    },
+    "build/win/generated/main/main_0106.c": {
+      "before": "4a4560dadd0112207e17babbafd8720baa6a1aa59c0555682f2348fc8ba618db",
+      "after": "3d91085d8d85b9e1a80d7bc953784f4b937913f86481e686dd67adb204b6af73",
+      "before_lf": "4a4560dadd0112207e17babbafd8720baa6a1aa59c0555682f2348fc8ba618db",
+      "after_lf": "3d91085d8d85b9e1a80d7bc953784f4b937913f86481e686dd67adb204b6af73"
+    },
+    "build/win/generated/main/main_0107.c": {
+      "before": "f94df92a81f984ffb6a202cf58a473785edc4d68166edac806560c28f79c1029",
+      "after": "fdb237c0b3b85e291e854f241b42395e2f89a240e66b744f1b57708b3a833df4",
+      "before_lf": "f94df92a81f984ffb6a202cf58a473785edc4d68166edac806560c28f79c1029",
+      "after_lf": "fdb237c0b3b85e291e854f241b42395e2f89a240e66b744f1b57708b3a833df4"
+    },
+    "build/win/generated/main/main_0168.c": {
+      "before": "7694de35c5e03d161f9e7f754c9ad2412329f42a4ddec6bae4061488d6cf61cb",
+      "after": "66eb0c25cbabd924859db2a00b141a5a3b6ce1aeda04ab7bcda01cc7e23392be",
+      "before_lf": "7694de35c5e03d161f9e7f754c9ad2412329f42a4ddec6bae4061488d6cf61cb",
+      "after_lf": "66eb0c25cbabd924859db2a00b141a5a3b6ce1aeda04ab7bcda01cc7e23392be"
+    },
+    "build/win/generated/main/main_0287.c": {
+      "before": "fc1c4d5382b630b29f1dd54163a46a6f91088ef7bfd9cfd38998035f9783f67e",
+      "after": "0997b1901a6dcdf916b2e66c6d924dfbaa15ba9e781d5f443c81fff58478b781",
+      "before_lf": "fc1c4d5382b630b29f1dd54163a46a6f91088ef7bfd9cfd38998035f9783f67e",
+      "after_lf": "0997b1901a6dcdf916b2e66c6d924dfbaa15ba9e781d5f443c81fff58478b781"
+    },
+    "build/win/generated/main/main_0288.c": {
+      "before": "7387ae4b1378a67589269afbf24d550abea2e50dc14bd8f5d1173f69a3654237",
+      "after": "1b28c72c5dd51afd4a7eeaa11c4f2c3c30ac3af143ebbb0a334ddedb1647bc52",
+      "before_lf": "7387ae4b1378a67589269afbf24d550abea2e50dc14bd8f5d1173f69a3654237",
+      "after_lf": "1b28c72c5dd51afd4a7eeaa11c4f2c3c30ac3af143ebbb0a334ddedb1647bc52"
+    }
+  }
+}
