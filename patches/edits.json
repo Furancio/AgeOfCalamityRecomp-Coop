@@ -87,52 +87,57 @@
         "case EV_CHAR: io.AddInputCharacterUTF16((ImWchar16)e.a); break;\n        "
       ],
       [
-        20998,
+        21933,
         0,
         "OP, TAB_CO"
       ],
       [
-        60363,
+        61298,
         0,
         ",\n                                              UI_MENU_TAB_CHEATS"
       ],
       [
-        69377,
+        70256,
+        0,
+        "    strncat(version, \"  |  AOC COOP v1.0\", sizeof version - strlen(version) - 1);\n"
+      ],
+      [
+        70312,
         0,
         "// Q and E are letters while a text field is being typed in\n    bool typing = ImGui::GetIO().WantTextInput;\n    "
       ],
       [
-        69413,
+        70348,
         0,
         "||"
       ],
       [
-        69414,
+        70349,
         8,
         "typing"
       ],
       [
-        70316,
+        71251,
         0,
         " k == TAB_COOP ? \"Coop\" :"
       ],
       [
-        71780,
+        72715,
         0,
         "case TAB_COOP: tab_coop(scale); break;\n            "
       ],
       [
-        73844,
+        74779,
         0,
         ";\n\nextern \"C\" int coop_hud_wanted(void);                      // ui/coop_tab.cpp\nextern \"C\" void coop_hud_draw(float width, float height)"
       ],
       [
-        88748,
+        89683,
         0,
         " && !coop_hud_wanted()"
       ],
       [
-        90652,
+        91619,
         0,
         "\n    if (!open) coop_hud_draw((float)t->width, (float)t->height);   // the friend's health and gauges"
       ]

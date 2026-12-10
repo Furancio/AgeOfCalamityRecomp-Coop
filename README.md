@@ -1,27 +1,70 @@
-# Age of Calamity Recomp — Online Co-op
+<div align="center">
 
-**Experimental source-only preview. Not yet a tested public release.**
+# AGE OF CALAMITY RECOMP
+### ONLINE CO-OP
 
-This project contains the co-op modifications and a local build tool. It does not contain game images, keys, saves, generated game code, or a compiled game executable. Each player supplies their own game data and an existing Age of Calamity Recomp installation. Do not commit generated files, build artifacts, logs, network addresses, saves or copyrighted game assets.
+**Two players. Two screens. One adventure.**
 
-The current code targets game 1.3.0 and Recomp 0.5.9. It maintains independent save files and solo cameras. Both players need matching co-op builds; the existing direct UDP/Radmin connection is retained. The Cloudflare connection is not part of this preview.
+An experimental online co-op mod for [AgeOfCalamityRecomp](https://github.com/eliasm4r/AgeOfCalamityRecomp).
 
-## Local build preview
+![Co-op version](https://img.shields.io/badge/CO--OP-v1.0-cfa654?style=for-the-badge)
+![Recomp version](https://img.shields.io/badge/RECOMP-0.5.12-235984?style=for-the-badge)
+![Game update](https://img.shields.io/badge/GAME-1.3.0-235984?style=for-the-badge)
+![Status](https://img.shields.io/badge/STATUS-EXPERIMENTAL-bc7049?style=for-the-badge)
 
-The installer is under development. It requires the complete Recomp **0.5.9 source installation including its existing local build artifacts** (`build/win/generated`, `build/win/lib`, and `build/win/host/obj`), the bundled Python, and an MSYS2 UCRT64 clang/LLVM toolchain with the dependencies used to build Recomp. A game-only distribution without those build artifacts is not yet supported. The builder checks source hashes, the version and game build ID, and stops if they do not match. Building locally can take time and requires substantial free RAM; it uses one compiler at a time.
+[Overview](#overview) · [Getting started](#getting-started) · [Known issues](#known-issues) · [Roadmap](#not-yet-synchronized) · [Credits](#credits)
 
-Do not run a build while a game is open. The existing original executable is never modified. The source modifications and translated objects are staged in a temporary directory on the player's PC, and the result is produced there; **do not share that generated executable**. The GUI copies the locally generated co-op executable into the game directory only after a successful build, and preserves any existing co-op executable.
+</div>
 
-To check compatibility without compiling, run:
+---
+
+## Overview
+
+Play missions together online, each on your own PC with your own camera. The host starts the mission and the guest follows. Both players need the same co-op version and access to the chosen mission and characters in their own saves.
+
+> **Early development:** Co-op v1.0 is experimental. The 0.5.12 port and source-only installer still need an end-to-end test on two PCs. Some gameplay elements are not synchronized yet; see below.
+
+## Getting started
+
+1. Both players need their own copy of the game with update **1.3.0**, and an installation of **AgeOfCalamityRecomp 0.5.12** built from their own game files. No game files or keys are included here.
+2. Both players need the same co-op build. The current installer is a **source-only local builder**, not yet a simple drop-in installer: it needs the complete Recomp source installation, its local build artifacts and an MSYS2 UCRT64 clang/LLVM toolchain with the original build dependencies. Building can take time and needs substantial available RAM. A game-only distribution is not sufficient yet.
+3. Use a virtual LAN service such as **Radmin VPN, Hamachi or Tailscale**, or another working direct UDP connection. Both players must be reachable over that network; firewall and service configuration may be needed.
+4. Launch the co-op game, open **F1 → Coop**, and connect using the host's address. The guest stays on the map while the host selects and starts the mission.
+
+The installer checks [GitHub Releases](https://github.com/Furancio/AgeOfCalamityRecomp-Coop/releases) for a newer release and offers **Update**, **Not Now**, or **Skip Update**. The update downloads a release installer, verifies its GitHub-provided SHA-256 digest and rebuilds the mod locally. This flow still needs a published test release and end-to-end verification. Downloads and rebuilding require network access, the original local build files, a compatible toolchain, sufficient RAM and the game to be closed.
+
+### For developers
+
+Compatibility checks, without compiling:
 
 ```powershell
 <recomp-root>\python\python.exe tools\build_local.py --recomp-root "<recomp-root>" --prepare-only
 ```
 
-The local build tool and installer are not yet validated end-to-end. Do not distribute as a stable release until verified on a clean second machine and in an actual co-op game.
+The source-only installer can be built with `installer/build.ps1`. It embeds co-op source and patch metadata, then builds using the player's local Recomp files. Existing executables are backed up before replacement. Do not share generated executables or commit game data, keys, saves, logs, network addresses or build artifacts. Optional `background.jpg` artwork is not included.
 
-For a custom installer background, place your own `background.jpg` next to the installer. Artwork is optional and is not included in the repository or installer.
+## Known issues
 
-## Credits and licensing
+- **Character movement animations are unstable:** your friend may slide across the ground or appear to teleport during a dodge or attack.
+- Other bugs may occur: not every mission, character and feature has been tested.
+- The 0.5.12 port and updater require real-world testing before being treated as a finished release.
 
-This project builds on [AgeOfCalamityRecomp](https://github.com/eliasm4r/AgeOfCalamityRecomp), licensed under GPL-3.0. See [LICENSE](LICENSE). The edit manifest contains offsets and co-op additions rather than copies of generated game files; it applies only after verifying the hashes of the player's own local files. Review third-party attribution and rights before any public release. This project is not affiliated with or endorsed by Nintendo or the original Recomp developers.
+## Not yet synchronized
+
+The following are planned for future co-op updates:
+
+- Divine Beast missions
+- Koroks
+- Chests
+- Cooked dishes
+
+## Credits
+
+- **[eliasm4r and AgeOfCalamityRecomp contributors](https://github.com/eliasm4r/AgeOfCalamityRecomp)** — the Recomp project this mod builds upon.
+- **Claude and ChatGPT** — AI-assisted development, investigation and implementation. This project was developed using **vibe coding**.
+
+GitHub's automatic contributor list reflects commit authors; AI tools are credited here instead.
+
+## License and attribution
+
+The project is provided under [GPL-3.0](LICENSE), following the upstream Recomp project. This is an independent fan project and is not affiliated with or endorsed by Nintendo or the original Recomp developers.

@@ -20,12 +20,12 @@ try {
     }
 } finally { $zip.Dispose() }
 $version = Join-Path $build 'version.txt'
-[IO.File]::WriteAllText($version, '0.5.9-source-preview')
+[IO.File]::WriteAllText($version, '1.0')
 $csc = Join-Path $env:WINDIR 'Microsoft.NET\Framework64\v4.0.30319\csc.exe'
 & $csc /nologo /target:winexe /platform:x64 /optimize+ /codepage:65001 `
     "/out:$Output" "/win32manifest:$PSScriptRoot\setup.manifest" `
     /r:System.dll /r:System.Core.dll /r:System.Drawing.dll /r:System.Windows.Forms.dll /r:Microsoft.CSharp.dll `
-    /r:System.IO.Compression.dll /r:System.IO.Compression.FileSystem.dll `
+    /r:System.IO.Compression.dll /r:System.IO.Compression.FileSystem.dll /r:System.Web.Extensions.dll `
     "/resource:$package,source.zip" "/resource:$version,version.txt" (Join-Path $PSScriptRoot 'Setup.cs')
 if ($LASTEXITCODE -ne 0) { throw 'Installer compilation failed.' }
 Write-Output "Built source-only installer: $Output"

@@ -6,11 +6,13 @@ using System.Diagnostics;
 using System.Drawing;
 using System.IO;
 using System.IO.Compression;
+using System.Net;
 using System.Reflection;
 using System.Security.Cryptography;
 using System.Text;
 using System.Threading;
 using System.Windows.Forms;
+using System.Web.Script.Serialization;
 
 static class Setup
 {
@@ -26,6 +28,23 @@ static class Setup
     {
         Application.EnableVisualStyles();
         Application.SetCompatibleTextRenderingDefault(false);
+        if (args.Length == 2 && args[0] == "--test-update-parser")
+        {
+            try
+            {
+                string json = "{\"tag_name\":\"v1.1\",\"assets\":[{\"name\":\"AoC-Coop-Setup.exe\",\"browser_download_url\":\"https://github.com/Furancio/AgeOfCalamityRecomp-Coop/releases/download/v1.1/AoC-Coop-Setup.exe\",\"digest\":\"sha256:" + new string('a', 64) + "\",\"size\":10}]}";
+                UpdateRelease item = UpdateRelease.Parse(json);
+                if (item == null || item.Tag != "v1.1" || item.Size != 10) throw new Exception("Valid release rejected");
+                bool rejected = false;
+                try { UpdateRelease.Parse(json.Replace("https://github.com/", "https://example.com/")); } catch { rejected = true; }
+                if (!rejected) throw new Exception("Invalid URL accepted");
+                rejected = false;
+                try { UpdateRelease.Parse(json.Replace("sha256:", "bad:")); } catch { rejected = true; }
+                if (!rejected) throw new Exception("Invalid digest accepted");
+                File.WriteAllText(args[1], "PASS"); return 0;
+            }
+            catch (Exception e) { File.WriteAllText(args[1], e.ToString()); return 1; }
+        }
         // Essais automatiques : --test <dossier> installe sans raccourci ni pare-feu ; --image <fichier> dessine la fenêtre.
         if (args.Length == 2 && args[0] == "--test")
         {
@@ -44,7 +63,17 @@ static class Setup
             File.WriteAllText(args[1], found ?? "");
             return found == null ? 1 : 0;
         }
-        SetupForm f = new SetupForm();
+        if (args.Length == 2 && args[0] == "--update-image")
+        {
+            using (UpdateDialog d = new UpdateDialog("v1.1"))
+            {
+                d.Show(); Application.DoEvents();
+                using (Bitmap b = new Bitmap(d.Width, d.Height)) { d.DrawToBitmap(b, new Rectangle(0, 0, d.Width, d.Height)); b.Save(args[1]); }
+            }
+            return 0;
+        }
+        string autoGame = args.Length == 2 && args[0] == "--auto-update" ? args[1] : null;
+        SetupForm f = new SetupForm(autoGame);
         if (args.Length == 2 && args[0] == "--image")
         {
             f.Show();
@@ -86,8 +115,8 @@ static class Setup
             if (found != BuildId) return "Unsupported game version. Version 1.3.0 is required.";
             // le mod est compilé pour un recomp précis : <recomp>\VERSION, deux dossiers au-dessus de dist\AgeOfCalamityRecomp
             string version = Path.GetFullPath(Path.Combine(dir, "..\\..\\VERSION"));
-            if (File.Exists(version) && File.ReadAllText(version).Trim() != "0.5.9")
-                return "Recomp 0.5.9 is required (found: " + File.ReadAllText(version).Trim() + "). Please update it first.";
+            if (File.Exists(version) && File.ReadAllText(version).Trim() != "0.5.12")
+                return "Recomp 0.5.12 is required (found: " + File.ReadAllText(version).Trim() + "). Please update it first.";
             return null;
         }
         catch (Exception e) { return e.Message; }
@@ -223,7 +252,7 @@ static class Setup
     {
         string recomp = Path.GetFullPath(Path.Combine(game, "..", ".."));
         string python = Path.Combine(recomp, "python", "python.exe");
-        if (!File.Exists(python)) throw new Exception("Recomp's bundled Python was not found. Select a complete Recomp 0.5.9 installation.");
+        if (!File.Exists(python)) throw new Exception("Recomp's bundled Python was not found. Select a complete Recomp 0.5.12 installation.");
         string scratch = Path.Combine(Path.GetTempPath(), "AoCCoop-local-build-" + Guid.NewGuid().ToString("N"));
         Directory.CreateDirectory(scratch);
         try
@@ -306,14 +335,6 @@ static class Setup
         catch { return false; }   // refusé
     }
 
-    public static bool HasRadmin()
-    {
-        string[] roots = { Environment.GetEnvironmentVariable("ProgramFiles(x86)"), Environment.GetEnvironmentVariable("ProgramW6432") };
-        foreach (string r in roots)
-            if (!string.IsNullOrEmpty(r) && Directory.Exists(Path.Combine(r, "Radmin VPN"))) return true;
-        return false;
-    }
-
     public static string CollectLogs(string game)
     {
         string logs = Path.Combine(game, "logs");
@@ -335,6 +356,78 @@ static class Setup
     }
 }
 
+sealed class UpdateRelease
+{
+    public string Tag, Url, Digest;
+    public long Size;
+    static WebClient Client()
+    {
+        ServicePointManager.SecurityProtocol = SecurityProtocolType.Tls12;
+        WebClient c = new WebClient();
+        c.Headers.Add("User-Agent", "AoC-Coop-Installer");
+        c.Headers.Add("Accept", "application/vnd.github+json");
+        return c;
+    }
+    public static UpdateRelease Latest()
+    {
+        string json;
+        using (WebClient c = Client()) json = c.DownloadString("https://api.github.com/repos/Furancio/AgeOfCalamityRecomp-Coop/releases/latest");
+        return Parse(json);
+    }
+    public static UpdateRelease Parse(string json)
+    {
+        JavaScriptSerializer serializer = new JavaScriptSerializer();
+        Dictionary<string, object> data = serializer.Deserialize<Dictionary<string, object>>(json);
+        string tag = data["tag_name"] as string;
+        foreach (object item in (System.Collections.IEnumerable)data["assets"])
+        {
+            Dictionary<string, object> asset = (Dictionary<string, object>)item;
+            if ((string)asset["name"] != "AoC-Coop-Setup.exe") continue;
+            string url = asset["browser_download_url"] as string;
+            string digest = asset.ContainsKey("digest") ? asset["digest"] as string : null;
+            long size = Convert.ToInt64(asset["size"]);
+            if (tag == null || !System.Text.RegularExpressions.Regex.IsMatch(tag, @"^v?\d+(\.\d+){1,3}$", System.Text.RegularExpressions.RegexOptions.IgnoreCase) ||
+                url == null || !url.StartsWith("https://github.com/Furancio/AgeOfCalamityRecomp-Coop/releases/download/", StringComparison.OrdinalIgnoreCase) ||
+                digest == null || !System.Text.RegularExpressions.Regex.IsMatch(digest, "^sha256:[0-9a-fA-F]{64}$") || size <= 0 || size > 100 * 1024 * 1024)
+                throw new Exception("Release metadata is invalid or missing a SHA-256 digest.");
+            return new UpdateRelease { Tag = tag, Url = url, Digest = digest.Substring(7), Size = size };
+        }
+        return null;
+    }
+    public void Download(string path)
+    {
+        using (WebClient c = Client()) c.DownloadFile(Url, path);
+        if (new FileInfo(path).Length != Size) throw new Exception("Downloaded update size does not match the release.");
+        using (SHA256 h = SHA256.Create())
+        using (FileStream f = File.OpenRead(path))
+            if (!String.Equals(BitConverter.ToString(h.ComputeHash(f)).Replace("-", ""), Digest, StringComparison.OrdinalIgnoreCase))
+                throw new Exception("Downloaded update failed its SHA-256 check.");
+    }
+}
+
+sealed class UpdateDialog : Form
+{
+    public UpdateDialog(string version)
+    {
+        Text = "AoC Co-op | Update"; ClientSize = new Size(510, 225);
+        StartPosition = FormStartPosition.CenterParent; FormBorderStyle = FormBorderStyle.FixedDialog;
+        MaximizeBox = false; MinimizeBox = false; BackColor = Color.FromArgb(13, 31, 54);
+        Label title = new Label { Text = "A NEW ADVENTURE AWAITS", ForeColor = Color.FromArgb(229, 174, 87), Font = new Font("Georgia", 15f, FontStyle.Bold), Location = new Point(25, 27), Size = new Size(465, 34) };
+        Label info = new Label { Text = "Co-op " + version + " is available. Update now to download and install the latest version automatically.", ForeColor = Color.White, Font = new Font("Segoe UI", 10f), Location = new Point(27, 77), Size = new Size(450, 62) };
+        Controls.Add(title); Controls.Add(info);
+        AddButton("UPDATE", DialogResult.Yes, 26, true);
+        AddButton("NOT NOW", DialogResult.Cancel, 179, false);
+        AddButton("SKIP UPDATE", DialogResult.Ignore, 332, false);
+    }
+    void AddButton(string label, DialogResult result, int x, bool primary)
+    {
+        Button b = new Button { Text = label, DialogResult = result, Location = new Point(x, 159), Size = new Size(145, 39), FlatStyle = FlatStyle.Flat,
+            BackColor = primary ? Color.FromArgb(229, 174, 87) : Color.FromArgb(18, 42, 69),
+            ForeColor = primary ? Color.FromArgb(9, 25, 45) : Color.White, Font = new Font("Segoe UI", 9f, FontStyle.Bold) };
+        b.FlatAppearance.BorderColor = Color.FromArgb(72, 103, 128); Controls.Add(b);
+    }
+}
+
 class SetupForm : Form
 {
     TextBox folder = new TextBox(), report = new TextBox();
@@ -342,14 +435,16 @@ class SetupForm : Form
     CheckBox backup = new CheckBox(), shortcut = new CheckBox(), firewall = new CheckBox();
     Button browse = new Button(), install = new Button(), play = new Button(), remove = new Button(), logs = new Button();
     bool busy;
+    string autoGame;
     string seen;   // dernier dossier examiné
 
     static readonly Color Accent = Color.FromArgb(229, 174, 87), Good = Color.FromArgb(122, 224, 195), Bad = Color.FromArgb(255, 158, 133);
     static readonly Color Ink = Color.FromArgb(9, 25, 45), PanelColor = Color.FromArgb(13, 31, 54), Card = Color.FromArgb(18, 42, 69), Muted = Color.FromArgb(167, 190, 210);
     Panel content = new Panel();
 
-    public SetupForm()
+    public SetupForm(string automaticGame)
     {
+        autoGame = automaticGame;
         Text = "Age of Calamity | Online Co-op";
         Font = new Font("Segoe UI", 9f);
         AutoScaleDimensions = new SizeF(96, 96);
@@ -411,20 +506,24 @@ class SetupForm : Form
 
         Title("03    HOW TO PLAY", 499);
         Label how = Add(content, new Label(),
-            "1   Both players need game 1.3.0, Recomp 0.5.9, this mod and Radmin VPN.\r\n" +
+            "1   Both players need game 1.3.0, Recomp 0.5.12 and the same mod version.\r\n" +
             "2   Launch co-op, open F1 > Coop and choose your name.\r\n" +
-            "3   The host selects Host a game and shares their Radmin IP.\r\n" +
+            "3   Connect via a VPN; the host shares their VPN address.\r\n" +
             "4   The guest joins that IP and stays on the map; the host starts a mission.",
             34, 530, 558, 94);
         how.ForeColor = Color.FromArgb(210, 225, 237); how.Font = new Font("Segoe UI", 8.5f);
         Button(logs, "EXPORT LOGS", 33, 635, 160, 28, DoLogs);
-        Label radmin = Add(content, new Label(), "", 207, 640, 385, 22);
-        radmin.TextAlign = ContentAlignment.TopRight;
-        bool has = Setup.HasRadmin();
-        radmin.Text = has ? "●  Radmin VPN detected" : "○  Radmin VPN not detected";
-        radmin.ForeColor = has ? Good : Muted; radmin.Font = new Font("Segoe UI", 8.5f);
         Check();
-        Shown += delegate { Detect(); };
+        Shown += delegate {
+            if (autoGame != null)
+            {
+                folder.Text = autoGame;
+                shortcut.Checked = false; firewall.Checked = false; backup.Checked = true;
+                if (Game == null) Say("ERROR: Cannot find a compatible Recomp installation.");
+                else DoInstall();
+            }
+            else { Detect(); }
+        };
     }
 
     static Label Add(Control parent, Label l, string text, int x, int y, int w, int h)
@@ -494,11 +593,76 @@ class SetupForm : Form
         {
             string found = null;
             try { found = Setup.FindGame(); } catch { }
-            try { BeginInvoke(new Action(delegate { if (found != null && folder.Text.Length == 0) folder.Text = found; else Check(); })); } catch { }
+            try { BeginInvoke(new Action(delegate { if (found != null && folder.Text.Length == 0) folder.Text = found; else Check(); CheckForUpdates(); })); } catch { }
         });
         t.SetApartmentState(ApartmentState.STA);
         t.IsBackground = true;
         t.Start();
+    }
+
+    static string SkipFile { get { return Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "AoC-Coop", "skipped-update.txt"); } }
+
+    void CheckForUpdates()
+    {
+        Thread t = new Thread(delegate()
+        {
+            try
+            {
+                UpdateRelease release = UpdateRelease.Latest();
+                Version current, latest;
+                if (release == null || !Version.TryParse(Setup.Version.TrimStart('v', 'V'), out current) ||
+                    !Version.TryParse(release.Tag.TrimStart('v', 'V'), out latest) || latest <= current) return;
+                if (File.Exists(SkipFile) && File.ReadAllText(SkipFile).Trim() == release.Tag) return;
+                BeginInvoke(new Action(delegate { OfferUpdate(release); }));
+            }
+            catch { /* Offline and missing releases leave the installer usable. */ }
+        });
+        t.IsBackground = true;
+        t.Start();
+    }
+
+    void OfferUpdate(UpdateRelease release)
+    {
+        string installed = Game == null ? null : Setup.InstalledVersion(Game);
+        Version have, latest;
+        if (installed != null && Version.TryParse(installed.TrimStart('v', 'V'), out have) &&
+            Version.TryParse(release.Tag.TrimStart('v', 'V'), out latest) && have >= latest) return;
+        using (UpdateDialog dialog = new UpdateDialog(release.Tag))
+        {
+            DialogResult choice = dialog.ShowDialog(this);
+            if (choice == DialogResult.Ignore)
+            {
+                try { Directory.CreateDirectory(Path.GetDirectoryName(SkipFile)); File.WriteAllText(SkipFile, release.Tag); }
+                catch (Exception e) { Say("Could not save skipped version: " + e.Message); }
+            }
+            else if (choice == DialogResult.Yes)
+            {
+                string game = Game;
+                if (game == null) { Say("Select your compatible Recomp folder before updating."); return; }
+                if (!GameClosed()) return;
+                busy = true; Check(); Say("Downloading co-op " + release.Tag + " from GitHub Releases...");
+                Thread t = new Thread(delegate()
+                {
+                    try
+                    {
+                        string dir = Path.Combine(Path.GetTempPath(), "AoCCoop-update-" + Guid.NewGuid().ToString("N"));
+                        Directory.CreateDirectory(dir);
+                        string file = Path.Combine(dir, "AoC-Coop-Setup.exe");
+                        release.Download(file);
+                        BeginInvoke(new Action(delegate {
+                            try
+                            {
+                                Process.Start(new ProcessStartInfo(file, "--auto-update \"" + game + "\"") { UseShellExecute = true });
+                                Close();
+                            }
+                            catch (Exception e) { busy = false; Check(); Say("Could not start update: " + e.Message); }
+                        }));
+                    }
+                    catch (Exception e) { BeginInvoke(new Action(delegate { busy = false; Check(); Say("Update failed: " + e.Message); })); }
+                });
+                t.IsBackground = true; t.Start();
+            }
+        }
     }
 
     void Browse()

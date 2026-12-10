@@ -1,5 +1,5 @@
 {
-  "recomp_version": "0.5.9",
+  "recomp_version": "0.5.12",
   "files": {
     "runtime/dispatch.c": {
       "before": "b7b8545bac500c053a722d492c7160d94c310fe359978fd4824d75e9c07fc9bd",
@@ -14,10 +14,10 @@
       "after_lf": "6d718f39927faf75fdb80d7727eb11666061088436bd5bc279c56a050fa2e222"
     },
     "runtime/ui/menu.cpp": {
-      "before": "c5ffa6948c3217498e61599ecfa92938b5e15e2468aa66042cea0b9803188b85",
-      "after": "eb6354274f31e9306566f6d9a2edefed659b0f508ed1a7b260f86b6397350921",
-      "before_lf": "c5ffa6948c3217498e61599ecfa92938b5e15e2468aa66042cea0b9803188b85",
-      "after_lf": "eb6354274f31e9306566f6d9a2edefed659b0f508ed1a7b260f86b6397350921"
+      "before": "5d7d44bda1d0b8294b827d8f4693a90ec5b98e6d5f9d130154abd0cf2586857e",
+      "after": "3d08f4fffb43915f4e9f6f7494e26bb3414ade9abf216f6de21df6266ccc4e5e",
+      "before_lf": "5d7d44bda1d0b8294b827d8f4693a90ec5b98e6d5f9d130154abd0cf2586857e",
+      "after_lf": "3d08f4fffb43915f4e9f6f7494e26bb3414ade9abf216f6de21df6266ccc4e5e"
     },
     "runtime/ui/menu.h": {
       "before": "678969d4a1112f7b0df61fa7248e4e8187e2114e1202f1f8f9edc7ac5191b0d3",
