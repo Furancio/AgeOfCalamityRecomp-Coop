@@ -20,7 +20,7 @@ try {
     }
 } finally { $zip.Dispose() }
 $version = Join-Path $build 'version.txt'
-[IO.File]::WriteAllText($version, '1.0.35')
+[IO.File]::WriteAllText($version, '1.0.4')
 $csc = Join-Path $env:WINDIR 'Microsoft.NET\Framework64\v4.0.30319\csc.exe'
 & $csc /nologo /target:winexe /platform:x64 /optimize+ /codepage:65001 `
     "/out:$Output" "/win32manifest:$PSScriptRoot\setup.manifest" `

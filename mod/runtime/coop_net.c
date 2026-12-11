@@ -680,8 +680,22 @@ static void drain(void) {
             n >= (int)(sizeof h + 4 + h.count * sizeof(HpEntry))) {
             uint32_t age;
             memcpy(&age, buf + sizeof h, 4);
-            int64_t gap = g_run_start ? (int64_t)(now_ms() - g_run_start) - (int64_t)age : 0;
-            g_same_run = g_run_start && gap > -20000 && gap < 20000;
+            // Same run: both games started this mission at about the same time. One PC may load much slower (seen: the
+            // guest's mission began 1.5 minutes after the host's, and with the old 20 s window nothing was shared for
+            // the whole mission: K.O., soldiers, events). The friend's start, in my clock, is taken once if it is
+            // within 150 s of mine; it is let go if either game starts the mission again.
+            static uint64_t their_start, my_start;
+            uint64_t now = now_ms(), theirs = now - age;
+            if (!g_run_start || my_start != g_run_start) their_start = 0, my_start = g_run_start;
+            if (their_start && (int64_t)(theirs - their_start) > 20000) their_start = 0;   // the friend started again
+            if (g_run_start && !their_start) {
+                int64_t gap = (int64_t)(theirs - g_run_start);
+                if (gap > -150000 && gap < 150000) {
+                    their_start = theirs ? theirs : 1;
+                    rt_log("coop-net: same mission run as the friend (started %+.1f s apart)", gap / 1000.0);
+                }
+            }
+            g_same_run = g_run_start && their_start;
             for (unsigned i = 0; g_same_run && i < h.count; i++) {
                 HpEntry e;
                 memcpy(&e, buf + sizeof h + 4 + i * sizeof e, sizeof e);
