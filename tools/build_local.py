@@ -15,7 +15,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))  # Recomp's embedded Py
 from apply_patch import apply
 
 REPO = Path(__file__).resolve().parents[1]
-EXPECTED = "0.5.12"
+EXPECTED = "0.5.13"
 BUILD_ID = bytes.fromhex("C3CF52BF2B05D731")
 RUNTIME_SOURCE = ("dispatch.c", "ov_input.c", "ui/menu.cpp", "ui/menu_win.cpp",
                   "coop_net.c", "ui/coop_tab.cpp")
@@ -44,7 +44,7 @@ def require_memory(min_gib):
 
 def validate(root, manifest):
     if not (root / "VERSION").is_file() or (root / "VERSION").read_text().strip() != EXPECTED:
-        fail("Recomp 0.5.12 source installation is required (select its root folder).")
+        fail("Recomp 0.5.13 source installation is required (select its root folder).")
     game = root / "dist/AgeOfCalamityRecomp"
     if not (game / "AgeOfCalamityRecomp.exe").is_file():
         fail("The original Recomp executable was not found in dist/AgeOfCalamityRecomp.")
@@ -55,7 +55,7 @@ def validate(root, manifest):
     for rel, hashes in manifest["files"].items():
         path = root / rel
         if not path.is_file() or normalized_hash(path) != hashes["before_lf"]:
-            fail(f"Clean Recomp source does not match the supported 0.5.12 build: {rel}")
+            fail(f"Clean Recomp source does not match the supported 0.5.13 build: {rel}")
     for rel in ("build/win/lib/libacr_guest.a", "build/win/host.ninja", "build/win/guest.ninja"):
         if not (root / rel).is_file():
             fail(f"Recomp build artifact missing: {rel}. Build the original Recomp first.")

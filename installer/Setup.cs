@@ -115,8 +115,8 @@ static class Setup
             if (found != BuildId) return "Unsupported game version. Version 1.3.0 is required.";
             // le mod est compilé pour un recomp précis : <recomp>\VERSION, deux dossiers au-dessus de dist\AgeOfCalamityRecomp
             string version = Path.GetFullPath(Path.Combine(dir, "..\\..\\VERSION"));
-            if (File.Exists(version) && File.ReadAllText(version).Trim() != "0.5.12")
-                return "Recomp 0.5.12 is required (found: " + File.ReadAllText(version).Trim() + "). Please update it first.";
+            if (File.Exists(version) && File.ReadAllText(version).Trim() != "0.5.13")
+                return "Recomp 0.5.13 is required (found: " + File.ReadAllText(version).Trim() + "). Please update it first.";
             return null;
         }
         catch (Exception e) { return e.Message; }
@@ -252,7 +252,7 @@ static class Setup
     {
         string recomp = Path.GetFullPath(Path.Combine(game, "..", ".."));
         string python = Path.Combine(recomp, "python", "python.exe");
-        if (!File.Exists(python)) throw new Exception("Recomp's bundled Python was not found. Select a complete Recomp 0.5.12 installation.");
+        if (!File.Exists(python)) throw new Exception("Recomp's bundled Python was not found. Select a complete Recomp 0.5.13 installation.");
         string scratch = Path.Combine(Path.GetTempPath(), "AoCCoop-local-build-" + Guid.NewGuid().ToString("N"));
         Directory.CreateDirectory(scratch);
         try
@@ -506,7 +506,7 @@ class SetupForm : Form
 
         Title("03    HOW TO PLAY", 499);
         Label how = Add(content, new Label(),
-            "1   Both players need game 1.3.0, Recomp 0.5.12 and the same mod version.\r\n" +
+            "1   Both players need game 1.3.0, Recomp 0.5.13 and the same mod version.\r\n" +
             "2   Launch co-op, open F1 > Coop and choose your name.\r\n" +
             "3   Connect via a VPN; the host shares their VPN address.\r\n" +
             "4   The guest joins that IP and stays on the map; the host starts a mission.",

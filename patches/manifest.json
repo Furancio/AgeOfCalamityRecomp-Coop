@@ -1,5 +1,5 @@
 {
-  "recomp_version": "0.5.12",
+  "recomp_version": "0.5.13",
   "files": {
     "runtime/dispatch.c": {
       "before": "b7b8545bac500c053a722d492c7160d94c310fe359978fd4824d75e9c07fc9bd",
@@ -15,9 +15,9 @@
     },
     "runtime/ui/menu.cpp": {
       "before": "5d7d44bda1d0b8294b827d8f4693a90ec5b98e6d5f9d130154abd0cf2586857e",
-      "after": "3d08f4fffb43915f4e9f6f7494e26bb3414ade9abf216f6de21df6266ccc4e5e",
+      "after": "9f161a9d0c71a2e93a6c117e09d825e591b4064a95720be59c652688de956c0f",
       "before_lf": "5d7d44bda1d0b8294b827d8f4693a90ec5b98e6d5f9d130154abd0cf2586857e",
-      "after_lf": "3d08f4fffb43915f4e9f6f7494e26bb3414ade9abf216f6de21df6266ccc4e5e"
+      "after_lf": "9f161a9d0c71a2e93a6c117e09d825e591b4064a95720be59c652688de956c0f"
     },
     "runtime/ui/menu.h": {
       "before": "678969d4a1112f7b0df61fa7248e4e8187e2114e1202f1f8f9edc7ac5191b0d3",

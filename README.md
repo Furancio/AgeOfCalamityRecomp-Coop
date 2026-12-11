@@ -7,8 +7,8 @@
 
 An experimental online co-op mod for [AgeOfCalamityRecomp](https://github.com/eliasm4r/AgeOfCalamityRecomp).
 
-![Co-op version](https://img.shields.io/badge/CO--OP-v1.0-cfa654?style=for-the-badge)
-![Recomp version](https://img.shields.io/badge/RECOMP-0.5.12-235984?style=for-the-badge)
+![Co-op version](https://img.shields.io/badge/CO--OP-v1.0.1-cfa654?style=for-the-badge)
+![Recomp version](https://img.shields.io/badge/RECOMP-0.5.13-235984?style=for-the-badge)
 ![Game update](https://img.shields.io/badge/GAME-1.3.0-235984?style=for-the-badge)
 ![Status](https://img.shields.io/badge/STATUS-EXPERIMENTAL-bc7049?style=for-the-badge)
 
@@ -22,11 +22,11 @@ An experimental online co-op mod for [AgeOfCalamityRecomp](https://github.com/el
 
 Play missions together online, each on your own PC with your own camera. The host starts the mission and the guest follows. Both players need the same co-op version and access to the chosen mission and characters in their own saves.
 
-> **Early development:** Co-op v1.0 is experimental. The 0.5.12 port and source-only installer still need an end-to-end test on two PCs. Some gameplay elements are not synchronized yet; see below.
+> **Early development:** Co-op v1.0.1 is experimental. The 0.5.13 port and source-only installer still need an end-to-end test on two PCs. Some gameplay elements are not synchronized yet; see below.
 
 ## Getting started
 
-1. Both players need their own copy of the game with update **1.3.0**, and an installation of **AgeOfCalamityRecomp 0.5.12** built from their own game files. No game files or keys are included here.
+1. Both players need their own copy of the game with update **1.3.0**, and an installation of **AgeOfCalamityRecomp 0.5.13** built from their own game files. No game files or keys are included here.
 2. Both players need the same co-op build. The current installer is a **source-only local builder**, not yet a simple drop-in installer: it needs the complete Recomp source installation, its local build artifacts and an MSYS2 UCRT64 clang/LLVM toolchain with the original build dependencies. Building can take time and needs substantial available RAM. A game-only distribution is not sufficient yet.
 3. Use a virtual LAN service such as **Radmin VPN, Hamachi or Tailscale**, or another working direct UDP connection. Both players must be reachable over that network; firewall and service configuration may be needed.
 4. Launch the co-op game, open **F1 → Coop**, and connect using the host's address. The guest stays on the map while the host selects and starts the mission.
@@ -47,7 +47,7 @@ The source-only installer can be built with `installer/build.ps1`. It embeds co-
 
 - **Character movement animations are unstable:** your friend may slide across the ground or appear to teleport during a dodge or attack.
 - Other bugs may occur: not every mission, character and feature has been tested.
-- The 0.5.12 port and updater require real-world testing before being treated as a finished release.
+- The 0.5.13 port and updater require real-world testing before being treated as a finished release.
 
 ## Not yet synchronized
 
