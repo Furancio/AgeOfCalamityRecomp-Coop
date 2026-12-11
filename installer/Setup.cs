@@ -17,6 +17,7 @@ using System.Web.Script.Serialization;
 static class Setup
 {
     public const string ModExe = "AgeOfCalamityRecomp-coop.exe";
+    public const string LauncherExe = "AoC-Coop-Launcher.exe";
     public const string BaseExe = "AgeOfCalamityRecomp.exe";
     public const string Shortcut = "AoC Coop.lnk";
     public const string RuleName = "AoC Coop";
@@ -28,6 +29,15 @@ static class Setup
     {
         Application.EnableVisualStyles();
         Application.SetCompatibleTextRenderingDefault(false);
+        if (args.Length == 2 && args[0] == "--test-launch-logic")
+        {
+            bool ok = CoopLauncher.IsNewer("1.0.1", "v1.0.2", "") &&
+                !CoopLauncher.IsNewer("1.0.1", "v1.0.2", "v1.0.2") &&
+                CoopLauncher.IsNewer("1.0.1", "v1.0.3", "v1.0.2") &&
+                !CoopLauncher.IsNewer("1.0.2", "v1.0.2", "") &&
+                CoopLauncher.IsNewer("2026.12.09-0846", "v1.0.2", "");
+            File.WriteAllText(args[1], ok ? "PASS" : "FAIL"); return ok ? 0 : 1;
+        }
         if (args.Length == 2 && args[0] == "--test-update-parser")
         {
             try
@@ -72,8 +82,10 @@ static class Setup
             }
             return 0;
         }
-        string autoGame = args.Length == 2 && args[0] == "--auto-update" ? args[1] : null;
-        SetupForm f = new SetupForm(autoGame);
+        if (args.Length == 2 && args[0] == "--launch") return CoopLauncher.Run(args[1]);
+        bool playAfterUpdate = args.Length == 2 && args[0] == "--auto-update-play";
+        string autoGame = args.Length == 2 && (args[0] == "--auto-update" || playAfterUpdate) ? args[1] : null;
+        SetupForm f = new SetupForm(autoGame, playAfterUpdate);
         if (args.Length == 2 && args[0] == "--image")
         {
             f.Show();
@@ -298,19 +310,36 @@ static class Setup
             }
             finally { if (File.Exists(tempDst)) File.Delete(tempDst); }
             File.WriteAllLines(Path.Combine(game, VersionFile), new string[] { Version, hash });
+            InstallLauncher(game);
             say("Co-op built and installed locally (" + Version + ").");
         }
         finally { try { Directory.Delete(scratch, true); } catch { } }
+    }
+
+    public static void InstallLauncher(string game)
+    {
+        string target = Path.Combine(game, LauncherExe);
+        string source = Application.ExecutablePath;
+        if (!String.Equals(Path.GetFullPath(source), Path.GetFullPath(target), StringComparison.OrdinalIgnoreCase))
+            File.Copy(source, target, true);
     }
 
     public static void MakeShortcut(string game)
     {
         dynamic shell = Activator.CreateInstance(Type.GetTypeFromProgID("WScript.Shell"));
         dynamic link = shell.CreateShortcut(Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.DesktopDirectory), Shortcut));
-        link.TargetPath = Path.Combine(game, ModExe);
+        link.TargetPath = Path.Combine(game, LauncherExe);
+        link.Arguments = "--launch \"" + game + "\"";
         link.WorkingDirectory = game;
         link.Description = "Age of Calamity - Online Co-op";
         link.Save();
+    }
+
+    public static void StartGame(string game)
+    {
+        ProcessStartInfo info = new ProcessStartInfo(Path.Combine(game, ModExe));
+        info.WorkingDirectory = game;
+        Process.Start(info);
     }
 
     // Demande les droits administrateur (fenêtre Windows), seulement pour le pare-feu.
@@ -356,6 +385,16 @@ static class Setup
     }
 }
 
+sealed class TimedWebClient : WebClient
+{
+    protected override WebRequest GetWebRequest(Uri address)
+    {
+        WebRequest request = base.GetWebRequest(address);
+        request.Timeout = 5000;
+        return request;
+    }
+}
+
 sealed class UpdateRelease
 {
     public string Tag, Url, Digest;
@@ -363,7 +402,7 @@ sealed class UpdateRelease
     static WebClient Client()
     {
         ServicePointManager.SecurityProtocol = SecurityProtocolType.Tls12;
-        WebClient c = new WebClient();
+        WebClient c = new TimedWebClient();
         c.Headers.Add("User-Agent", "AoC-Coop-Installer");
         c.Headers.Add("Accept", "application/vnd.github+json");
         return c;
@@ -405,6 +444,72 @@ sealed class UpdateRelease
     }
 }
 
+static class CoopLauncher
+{
+    public static string SkipFile { get { return Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "AoC-Coop", "skipped-update.txt"); } }
+
+    public static bool IsNewer(string installed, string release, string skipped)
+    {
+        if (String.Equals(release, skipped, StringComparison.Ordinal)) return false;
+        Version have, latest;
+        if (String.IsNullOrEmpty(release) || !Version.TryParse(release.TrimStart('v', 'V'), out latest)) return false;
+        return !Version.TryParse((installed ?? "").TrimStart('v', 'V'), out have) || latest > have;
+    }
+
+    public static int Run(string directory)
+    {
+        try
+        {
+            string game = Path.GetFullPath(directory);
+            if (!File.Exists(Path.Combine(game, Setup.BaseExe)) || !File.Exists(Path.Combine(game, Setup.ModExe)))
+            {
+                MessageBox.Show("The co-op game was not found or is incompatible. Run the co-op installer first.", "AoC Co-op", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+                return 1;
+            }
+            UpdateRelease release = null;
+            try
+            {
+                release = UpdateRelease.Latest();
+                string skipped = File.Exists(SkipFile) ? File.ReadAllText(SkipFile).Trim() : "";
+                if (release != null && !IsNewer(Setup.InstalledVersion(game), release.Tag, skipped)) release = null;
+            }
+            catch { release = null; } // Offline or no compatible release: start the game normally.
+            if (release != null)
+            {
+                using (UpdateDialog dialog = new UpdateDialog(release.Tag))
+                {
+                    DialogResult choice = dialog.ShowDialog();
+                    if (choice == DialogResult.Ignore)
+                    {
+                        try { Directory.CreateDirectory(Path.GetDirectoryName(SkipFile)); File.WriteAllText(SkipFile, release.Tag); }
+                        catch (Exception e) { MessageBox.Show("Could not save your skipped version: " + e.Message, "AoC Co-op"); }
+                    }
+                    else if (choice == DialogResult.Yes)
+                    {
+                        if (Setup.GameRunning()) { MessageBox.Show("Close the game before updating.", "AoC Co-op"); return 1; }
+                        try
+                        {
+                            string dir = Path.Combine(Path.GetTempPath(), "AoCCoop-update-" + Guid.NewGuid().ToString("N"));
+                            Directory.CreateDirectory(dir);
+                            string file = Path.Combine(dir, "AoC-Coop-Setup.exe");
+                            release.Download(file);
+                            Process.Start(new ProcessStartInfo(file, "--auto-update-play \"" + game + "\"") { UseShellExecute = true });
+                            return 0;
+                        }
+                        catch (Exception e)
+                        {
+                            if (MessageBox.Show("The update could not be started: " + e.Message + "\n\nStart the installed version instead?", "AoC Co-op", MessageBoxButtons.YesNo, MessageBoxIcon.Warning) != DialogResult.Yes) return 1;
+                        }
+                    }
+                }
+            }
+            Setup.StartGame(game);
+            return 0;
+        }
+        catch (Exception e) { MessageBox.Show("Could not launch co-op: " + e.Message, "AoC Co-op", MessageBoxButtons.OK, MessageBoxIcon.Error); return 1; }
+    }
+}
+
 sealed class UpdateDialog : Form
 {
     public UpdateDialog(string version)
@@ -436,15 +541,17 @@ class SetupForm : Form
     Button browse = new Button(), install = new Button(), play = new Button(), remove = new Button(), logs = new Button();
     bool busy;
     string autoGame;
+    bool playAfterUpdate;
     string seen;   // dernier dossier examiné
 
     static readonly Color Accent = Color.FromArgb(229, 174, 87), Good = Color.FromArgb(122, 224, 195), Bad = Color.FromArgb(255, 158, 133);
     static readonly Color Ink = Color.FromArgb(9, 25, 45), PanelColor = Color.FromArgb(13, 31, 54), Card = Color.FromArgb(18, 42, 69), Muted = Color.FromArgb(167, 190, 210);
     Panel content = new Panel();
 
-    public SetupForm(string automaticGame)
+    public SetupForm(string automaticGame, bool playAfter)
     {
         autoGame = automaticGame;
+        playAfterUpdate = playAfter;
         Text = "Age of Calamity | Online Co-op";
         Font = new Font("Segoe UI", 9f);
         AutoScaleDimensions = new SizeF(96, 96);
@@ -600,7 +707,7 @@ class SetupForm : Form
         t.Start();
     }
 
-    static string SkipFile { get { return Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "AoC-Coop", "skipped-update.txt"); } }
+    static string SkipFile { get { return CoopLauncher.SkipFile; } }
 
     void CheckForUpdates()
     {
@@ -696,11 +803,16 @@ class SetupForm : Form
             try
             {
                 Setup.Install(g, doBackup, Say);
-                if (doShortcut) { Setup.MakeShortcut(g); Say("Desktop shortcut created."); }
+                string shortcutPath = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.DesktopDirectory), Setup.Shortcut);
+                if (doShortcut || File.Exists(shortcutPath)) { Setup.MakeShortcut(g); Say("Desktop shortcut updated."); }
                 if (doFirewall)
                     Say(Setup.Firewall(g, true) ? "Windows Firewall: co-op allowed."
                         : "Windows Firewall was not changed. Allow access when Windows asks.");
                 Say("Done. Ready to play!");
+                if (playAfterUpdate) BeginInvoke(new Action(delegate {
+                    try { Setup.StartGame(g); Close(); }
+                    catch (Exception e) { Say("Could not launch the game: " + e.Message); }
+                }));
             }
             catch (UnauthorizedAccessException) { Say("ERROR: Windows denied access. Run the installer as administrator."); }
             catch (Exception e) { Say("ERROR: " + e.Message); }
@@ -714,7 +826,7 @@ class SetupForm : Form
     {
         string g = Game;
         if (g == null) return;
-        ProcessStartInfo i = new ProcessStartInfo(Path.Combine(g, Setup.ModExe));
+        ProcessStartInfo i = new ProcessStartInfo(Path.Combine(g, Setup.LauncherExe), "--launch \"" + g + "\"");
         i.WorkingDirectory = g;
         try { Process.Start(i); }
         catch (Exception e) { Say("Could not launch the game: " + e.Message); }
