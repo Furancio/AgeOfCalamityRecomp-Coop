@@ -80,6 +80,9 @@ static uint32_t g_friend_unit;
 #define WEAPON_SLOTS 71   // weapon rows per character
 static uint8_t g_friend_gear[3], g_friend_weapon[WEAPON_ROW];
 static uint32_t g_friend_gear_unit;
+// The same for the hero the friend plays at the moment (stream 23), which may not be the one chosen on the map.
+static uint8_t g_friend_cur_gear[3], g_friend_cur_weapon[WEAPON_ROW];
+static uint32_t g_friend_cur_unit;
 static struct {
     uint32_t unit;
     uint8_t was[3], lent[3];
@@ -116,6 +119,11 @@ static uint32_t g_hp_mission;
 static uint64_t g_run_start;            // 0: no mission
 static int g_same_run;
 static float g_hp_seen[HP_GROUPS];      // last health seen here
+// A group is used again when its officer dies and another one comes (same kind, same health bar): the old one's death
+// must not carry over. g_hp_leader: the leader's id + 1 last seen; g_hp_renewed: the friend's word "dead" is ignored for
+// that group until they send a living value again (their game may not have seen the new officer yet).
+static uint32_t g_hp_leader[HP_GROUPS];
+static uint8_t g_hp_renewed[HP_GROUPS];
 // An officer the friend has killed but still standing here: its entity, until one of our hits is replayed on it.
 static volatile LONG64 g_doomed;
 static __thread uint64_t g_replay_victim;   // set while a hit is being replayed on it
@@ -319,6 +327,7 @@ static int ev_slot(uint32_t id, uint32_t group, int add) {   // under the lock
     return (int)g_ev_n++;
 }
 static uint32_t g_ko_done[GROUPS];   // ranks already counted here, by my own hit or by the friend's message
+static uint32_t g_ko_done_ms[GROUPS][32];   // when (low 32 bits of now_ms)
 
 static struct { uint16_t group, rank; } g_reinf[64];   // deaths registered with no killer: reinforcements still to ask
 static unsigned g_reinf_n;
@@ -328,6 +337,7 @@ static void ko_forget(void) {
     memset(g_groups, 0, sizeof g_groups);
     memset(g_taken, 0, sizeof g_taken);
     memset(g_ko_done, 0, sizeof g_ko_done);
+    memset(g_ko_done_ms, 0, sizeof g_ko_done_ms);
     memset(g_ko_out, 0, sizeof g_ko_out);
     memset(g_ko_in, 0, sizeof g_ko_in);
     memset(g_ko_counted, 0, sizeof g_ko_counted);
@@ -627,6 +637,15 @@ static void drain(void) {
             g_live = 1, g_remote_ms = now_ms();
             continue;
         }
+        if (h.magic == MAGIC && h.stream == 23 && mission_peer && n == (int)sizeof h + 8 + WEAPON_ROW) {
+            uint32_t unit; memcpy(&unit, buf + sizeof h, 4);
+            if (unit >= 1 && unit < 40 && buf[sizeof h + 7]) {
+                memcpy(g_friend_cur_gear, buf + sizeof h + 4, 3), g_friend_cur_unit = unit;
+                memcpy(g_friend_cur_weapon, buf + sizeof h + 8, WEAPON_ROW);
+            }
+            g_live = 1, g_remote_ms = now_ms();
+            continue;
+        }
         if (h.magic == MAGIC && h.stream == 7 && mission_peer && n >= (int)sizeof h + 32) {
             if (!g_solo_have_remote || (int32_t)(h.base - g_solo_in_seq) > 0 || now_ms() - g_solo_remote_ms > 1000) {
                 g_solo_in_seq = h.base;
@@ -668,6 +687,10 @@ static void drain(void) {
                 memcpy(&e, buf + sizeof h + 4 + i * sizeof e, sizeof e);
                 if (e.group >= HP_GROUPS || !(e.max > 0) || !(e.hp >= 0 && e.hp <= e.max)) continue;
                 HpEntry *k = &g_hp[e.group];
+                if (g_hp_renewed[e.group]) {
+                    if (e.hp <= 0) continue;
+                    g_hp_renewed[e.group] = 0;
+                }
                 if (k->max != e.max || k->unit != e.unit || e.hp < k->hp) *k = e;
             }
             continue;
@@ -1445,6 +1468,8 @@ static void officers_frame(const uint64_t *table, uint64_t t, const float *mine)
     if (mission != g_hp_mission) {
         lock();
         memset(g_hp, 0, sizeof g_hp);
+        memset(g_hp_leader, 0, sizeof g_hp_leader);
+        memset(g_hp_renewed, 0, sizeof g_hp_renewed);
         g_hp_mission = mission;
         soldiers_forget();
         unlock();
@@ -1510,6 +1535,19 @@ static void officers_frame(const uint64_t *table, uint64_t t, const float *mine)
         if (!mem_get(data + 0x17570 + 0x4b0ull * group + 0x44, &leader, 4) || leader != id) continue;
         officer_track(table[id], (uint16_t)(group * SD_SLOTS + (slot < SD_SLOTS ? slot : 0)), (uint16_t)unit, mine, t, seen, &count, 0, 0);
         weak_point(data + 0x17570 + 0x4b0ull * group + 0x60, group, (uint16_t)unit, hp, t);
+        int renewed = (g_hp_leader[group] && g_hp_leader[group] != id + 1) ||
+                      (g_hp_alive[group] && g_hp_seen[group] <= 0 && hp > 0 && hp >= max - 0.5f);
+        g_hp_leader[group] = id + 1;
+        if (renewed) {
+            lock();
+            memset(&g_hp[group], 0, sizeof g_hp[group]);
+            memset(&g_wp[group], 0, sizeof g_wp[group]);
+            g_hp_renewed[group] = 1;
+            unlock();
+            g_hp_alive[group] = 0, g_hp_seen[group] = hp;
+            static unsigned renew_logged;
+            if (renew_logged < 200) renew_logged++, rt_log("coop-solo: officer group %u has a new officer (unit %u): its health starts over", group, unit);
+        }
         lock();
         HpEntry *k = &g_hp[group];
         if (hp >= max && g_hp_seen[group] > 0 && g_hp_seen[group] < 0.9f * max) {
@@ -1704,18 +1742,21 @@ static void gear_restore(void) {
 static void gear_lend(uint32_t unit) {
     gear_restore();
     uint64_t at = gear_at(unit);
-    if (!at || unit != g_friend_gear_unit || !mem_get(at, g_gear.was, 3) || !mem_get(at - 2, &g_gear.index, 2)) return;
-    memcpy(g_gear.lent, g_friend_gear, 3);
+    // what the friend wears on that hero: the one chosen on the map, else the one played at the moment
+    const uint8_t *gear = unit == g_friend_gear_unit ? g_friend_gear : unit == g_friend_cur_unit ? g_friend_cur_gear : NULL;
+    const uint8_t *weapon = unit == g_friend_gear_unit ? g_friend_weapon : g_friend_cur_weapon;
+    if (!at || !gear || !mem_get(at, g_gear.was, 3) || !mem_get(at - 2, &g_gear.index, 2)) return;
+    memcpy(g_gear.lent, gear, 3);
     g_gear.unit = unit, g_gear.at = at, g_gear.since = now_ms(), g_gear.setup = 0, g_gear.slot = -1;
     mem_put(at, g_gear.lent, 3);
     uint8_t mine[WEAPON_ROW];
-    if (row_type(g_friend_weapon) && weapon_of(unit, mine) && memcmp(mine + 0xc, g_friend_weapon + 0xc, WEAPON_ROW - 0xc))
+    if (row_type(weapon) && weapon_of(unit, mine) && memcmp(mine + 0xc, weapon + 0xc, WEAPON_ROW - 0xc))
         for (uint32_t slot = 0; slot < WEAPON_SLOTS; slot++) {
             uint64_t row = weapon_row(unit, slot);
             uint8_t there[WEAPON_ROW];
             if (!row || !mem_get(row, there, WEAPON_ROW) || row_type(there)) continue;
             memcpy(g_gear.row, there, 0xc);   // the first bytes stay this save's
-            memcpy(g_gear.row + 0xc, g_friend_weapon + 0xc, WEAPON_ROW - 0xc);
+            memcpy(g_gear.row + 0xc, weapon + 0xc, WEAPON_ROW - 0xc);
             uint16_t index = (uint16_t)slot;
             mem_put(row, g_gear.row, WEAPON_ROW);
             mem_put(at - 2, &index, 2);
@@ -1724,7 +1765,7 @@ static void gear_lend(uint32_t unit) {
         }
     rt_log("coop-gear: unit %u wears the friend's armour %u/%u/%u (own: %u/%u/%u), weapon type %u in row %d", (unsigned)unit,
            g_gear.lent[0], g_gear.lent[1], g_gear.lent[2], g_gear.was[0], g_gear.was[1], g_gear.was[2],
-           (unsigned)row_type(g_friend_weapon), g_gear.slot);
+           (unsigned)row_type(weapon), g_gear.slot);
 }
 
 // Given back once the friend's body has been on the field for a while, or if the mission never got there.
@@ -1807,7 +1848,12 @@ void coop_before_mission_record(Cpu *c) {
         t[1] = (uint8_t)second;
     }
     g_borrow = 1, g_second = second, borrowed_mission = mission;
-    gear_lend(second);
+    // The hero the friend chose gets their equipment when it is in this party and is not the one played here. (Before,
+    // only the added hero was dressed: when both chose Link, the friend's Link wore this save's outfit.)
+    uint32_t dress = 0;
+    for (int slot = 2; slot < 5 && !dress; slot++)
+        if (w[slot] == g_friend_unit && g_friend_unit != mine) dress = g_friend_unit;
+    gear_lend(dress ? dress : second);
     if (true_solo_experiment()) rt_log("coop-solo: EXPERIMENT real single-player setup");
     rt_log("coop-solo: mission %u (%s): adding unit %u beside unit %u (friend chose %u)", (unsigned)mission,
            g_opened[mission] ? "one character" : "several characters",
@@ -2084,8 +2130,15 @@ static void solo_frame(void) {
     uint32_t want = their_char == my_char ? LINK : their_char, c = 0;
     if (g_borrow && their_char == my_char) {   // the second hero of a one-character mission stands in
         uint64_t data = mem_q(mem_q(0x700277ca80ull) + 8);
-        uint32_t leader = 1024, type = 0;
-        if (data && mem_get(data + 0x17570 + 2 * 0x4b0 + 0x44, &leader, 4) && leader < 1024 && table[leader] &&
+        uint32_t leader = 1024, type = 0, found = 0;
+        // by its unit number first: a mission that imposes Link on both (training) puts it in another squad
+        for (int i = 0; i < 1024 && !found && g_second; i++) {
+            uint32_t u = 0;
+            if (table[i] && table[i] != me && mem_get(table[i] + 0x74, &u, 4) && u == g_second &&
+                mem_get(table[i] + ENT_CHARACTER, &type, 4) && type && type < 100 && type != my_char) found = type;
+        }
+        if (found) want = found;
+        else if (data && mem_get(data + 0x17570 + 2 * 0x4b0 + 0x44, &leader, 4) && leader < 1024 && table[leader] &&
             mem_get(table[leader] + ENT_CHARACTER, &type, 4) && type < 100) want = type;
     }
     int keep = 0;
@@ -2329,7 +2382,7 @@ int coop_on_ko(Cpu *c) {
     }
     if ((uint32_t)c->x[1] != me || !c->x[2]) return 0;
     g_ko_counted[victim] = 1;
-    if (group < GROUPS && slot < 32) g_ko_done[group] |= 1u << slot;
+    if (group < GROUPS && slot < 32) g_ko_done[group] |= 1u << slot, g_ko_done_ms[group][slot] = (uint32_t)now_ms();
     if (!g_ko_crediting) {
         lock();
         if (!g_ko_seq) g_ko_seq = (uint32_t)now_ms();
@@ -2450,22 +2503,29 @@ static void ko_frame(Cpu *c) {
         if (!until) continue;
         uint64_t group = group_record(e.group);
         int drop = t > until || !group || e.slot >= 32;
-        if (!drop && (g_ko_done[e.group] & (1u << e.slot))) drop = 1;   // I hit it too: one enemy, one K.O.
+        uint32_t bit = drop ? 0 : 1u << e.slot, alive = drop ? 0 : guest_u32(group + 0x18), body = drop ? 0 : guest_u32(group + 0x20);
+        int id = !drop && (alive & bit) && (body & bit) ? soldier_record(records, max_id, e.group, e.slot) : -1;
+        uint64_t rec = id >= 0 ? records + 0x6cull * (uint32_t)id : 0;
+        int standing = rec && !(*(const uint8_t *)(uintptr_t)(rec + 0x50) & 1);
+        // I hit it too: one enemy, one K.O. But in a mission that keeps sending soldiers the same rank is used again:
+        // a soldier standing there (or not built here yet) two seconds after is another one. Dropping those left the
+        // count short of the friend's (a 500 K.O. mission stopped at about 450).
+        if (!drop && (g_ko_done[e.group] & bit)) {
+            int renewed = (standing || ((alive & bit) && !(body & bit))) && (uint32_t)t - g_ko_done_ms[e.group][e.slot] > 2000;
+            if (renewed) g_ko_done[e.group] &= ~bit;
+            else drop = 1;
+        }
         if (drop) {
             lock();
             g_ko_in[n].ms = 0;
             unlock();
             continue;
         }
-        uint32_t bit = 1u << e.slot, alive = guest_u32(group + 0x18), body = guest_u32(group + 0x20);
-        int id = (alive & bit) && (body & bit) ? soldier_record(records, max_id, e.group, e.slot) : -1;
-        uint64_t rec = id >= 0 ? records + 0x6cull * (uint32_t)id : 0;
-        int standing = rec && !(*(const uint8_t *)(uintptr_t)(rec + 0x50) & 1);
         if ((alive & bit) && (body & bit) && !rec) continue;   // its body is being set up: next frame
         lock();
         g_ko_in[n].ms = 0;
         unlock();
-        g_ko_done[e.group] |= bit;
+        g_ko_done[e.group] |= bit, g_ko_done_ms[e.group][e.slot] = (uint32_t)t;
         done++;
         if (standing) {
             soldier_doom(rec, e.group, e.slot);
@@ -2857,6 +2917,9 @@ int coop_keep_unit(uint32_t id, uint64_t lr) {
     uint64_t entity = table[id];
     if (!entity || !mem_get(entity + ENT_CHARACTER, &character, 4) || !mem_get(entity + 0x74, &unit, 4)) return 0;
     if (!character || character >= 100 || unit >= 32) return 0;
+    // Only the hero standing in for the friend is kept. The game's other allies come and go as it decides: a hero who
+    // joins in the middle of a mission (Daruk in a story mission) was kept as a computer ally and never became playable.
+    if (entity != g_solo_stand_obj && character != g_solo_remote_char) return 0;
     for (uint32_t i = 0; i < 1024; i++) {   // another copy is already there: this one may go
         uint32_t c = 0, u = 0;
         if (i != id && table[i] && table[i] != entity && mem_get(table[i] + ENT_CHARACTER, &c, 4) && c == character &&
@@ -3010,6 +3073,30 @@ static void friend_tick(void) {
         if (table >= 0x7000000000ull && table < 0x7100000000ull && mem_get(window + 0x28, &state, 1) && (state & 0xc))
             shown = 0;
     }
+    // The switch list, logged whenever it changes, so that a switch the game refuses can be understood from game.log:
+    // unit, state (0/1: a player, 2+: computer), the four availability bytes (a 0 hides the portrait), and the game's
+    // flags that forbid any switch.
+    if (in_battle && players) {
+        static char last[256];
+        static unsigned lines;
+        char now[256];
+        uint32_t count = 0;
+        uint64_t root = mem_q(mem_q(0x700277ca80ull));
+        uint8_t lock3 = 0;
+        int n = 0;
+        mem_get(players + 0x29d4, &count, 4);
+        if (root) mem_get(root + 3, &lock3, 1);
+        n += snprintf(now + n, sizeof now - n, "%u hero(es), flags %llx/%x:", count, (unsigned long long)mem_q(root), lock3);
+        for (uint32_t i = 0; i < count && i < 4 && n < (int)sizeof now - 40; i++) {
+            uint64_t r = mem_q(players + 0x29a0 + 8ull * i);
+            uint32_t u = 0, st = 0;
+            uint8_t av[4] = {0};
+            if (r) mem_get(r + 4, &u, 4), mem_get(r + 8, &st, 4), mem_get(r + 0x22, av, 4);
+            n += snprintf(now + n, sizeof now - n, " [unit %u state %u avail %u%u%u%u%s]", u, st, av[0], av[1], av[2], av[3],
+                          r == rec ? " me" : u == g_friend_vitals.unit ? " friend" : "");
+        }
+        if (strcmp(now, last) && lines < 400) lines++, strcpy(last, now), rt_log("coop-switch: list %s", now);
+    }
     lock();
     if (mine && g_peer_known && t - sent_ms >= 100) {
         char pk[sizeof(Hdr) + sizeof(Vitals)];
@@ -3050,6 +3137,15 @@ uint32_t coop_on_switch(uint64_t players, uint32_t player, uint32_t slot) {
     uint32_t theirs = g_friend_vitals.unit, unit = 0, mine = 0, count = 0;
     uint64_t stat = mem_q(players + 0x2990 + 8ull * player), current = stat ? mem_q(stat + 8) : 0;
     uint64_t target = mem_q(players + 0x29a0 + 8ull * slot);
+    // Leaving the hero the friend plays: the game builds that hero again as an ally, which then stands in for the friend.
+    // Lend it the friend's equipment for that moment (given back by gear_tick a few seconds after).
+    uint32_t leaving = 0, going = 0;
+    if (g_solo_on && current && target && target != current && mem_get(current + 4, &leaving, 4) &&
+        mem_get(target + 4, &going, 4) && going != theirs && leaving == theirs && g_gear.unit != leaving &&
+        now_ms() - g_friend_vitals_ms < 5000 && (leaving == g_friend_gear_unit || leaving == g_friend_cur_unit)) {
+        gear_lend(leaving);
+        if (g_gear.unit == leaving) g_gear.setup = now_ms();
+    }
     if (!theirs || now_ms() - g_friend_vitals_ms > 5000 || !current || !target || !mem_get(target + 4, &unit, 4) ||
         unit != theirs || !mem_get(current + 4, &mine, 4) || mine == theirs ||
         !mem_get(players + 0x29d4, &count, 4) || count > 4) return slot;
@@ -3175,6 +3271,23 @@ void coop_net_tick(void) {
         }
         sendto(g_sock, pk, sizeof pk, 0, (struct sockaddr *)&g_peer, sizeof g_peer);
         unit_ms = t;
+    }
+    static uint64_t cur_ms;
+    if (g_solo_on && g_peer_known && t - cur_ms >= 500) {   // the hero I play now (stream 23)
+        uint64_t players = mem_q(mem_q(0x700277ca80ull) + 0x10), stat = players ? mem_q(players + 0x2990) : 0;
+        uint64_t rec = stat ? mem_q(stat + 8) : 0;
+        uint32_t now_unit = 0;
+        cur_ms = t;
+        if (rec && mem_get(rec + 4, &now_unit, 4) && now_unit >= 1 && now_unit < 40 && g_gear.unit != now_unit) {
+            char pk[sizeof(Hdr) + 8 + WEAPON_ROW] = {0};
+            Hdr gh = {MAGIC, 0, 23, 0, 0};
+            uint64_t at = gear_at(now_unit);
+            uint8_t row[WEAPON_ROW];
+            memcpy(pk, &gh, sizeof gh); memcpy(pk + sizeof gh, &now_unit, 4);
+            if (at && mem_get(at, pk + sizeof gh + 4, 3)) pk[sizeof gh + 7] = 1;
+            if (weapon_of(now_unit, row)) memcpy(pk + sizeof gh + 8, row, WEAPON_ROW);
+            if (pk[sizeof gh + 7]) sendto(g_sock, pk, sizeof pk, 0, (struct sockaddr *)&g_peer, sizeof g_peer);
+        }
     }
     static uint64_t name_ms;
     if (g_solo_on && g_peer_known && t - name_ms >= 1000) {

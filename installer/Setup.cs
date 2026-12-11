@@ -34,6 +34,9 @@ static class Setup
             bool ok = CoopLauncher.IsNewer("1.0.1", "v1.0.2", "") &&
                 !CoopLauncher.IsNewer("1.0.1", "v1.0.2", "v1.0.2") &&
                 CoopLauncher.IsNewer("1.0.1", "v1.0.3", "v1.0.2") &&
+                CoopLauncher.IsNewer("1.0.2", "v1.0.3", "") &&
+                !CoopLauncher.IsNewer("1.0.2", "v1.0.3", "v1.0.3") &&
+                !CoopLauncher.IsNewer("1.0.3", "v1.0.3", "") &&
                 !CoopLauncher.IsNewer("1.0.2", "v1.0.2", "") &&
                 CoopLauncher.IsNewer("2026.12.09-0846", "v1.0.2", "");
             File.WriteAllText(args[1], ok ? "PASS" : "FAIL"); return ok ? 0 : 1;
