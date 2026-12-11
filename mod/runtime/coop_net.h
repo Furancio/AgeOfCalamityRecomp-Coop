@@ -20,9 +20,18 @@ int coop_net_send_save(void);                 // host: send the host's save file
 int coop_net_save_progress(void);             // -1 none, 0..99 percent, 100 done
 int coop_net_synced(void);                    // 1 while the two games run in lockstep
 // The friend's panel (stream 22): their name, health and gauges, while the battle HUD is on screen here.
-typedef struct { char name[48]; uint32_t unit; float hp, hp_max, special, own; int capsules, theirs; } CoopFriend;
+typedef struct {
+    char name[48]; uint32_t unit; float hp, hp_max, special, own; int capsules, theirs;
+    int ping_ms;   // round trip, -1: not measured yet
+    int paused;    // the friend has a menu open (pause, map...)
+    int ko;        // the friend's K.O. count in this mission, -1: unknown
+    int lost;      // nothing heard from the friend for 3 s: the values are the last ones
+} CoopFriend;
 // special: 0..1; capsules: the game's switch portraits; theirs: which one is the friend's hero (1 = first under mine, 0 none)
 int coop_net_friend(CoopFriend *out);                  // 1 if the panel is to be drawn
+int coop_net_ping(void);                               // round trip to the friend in ms, -1 unknown
+void coop_net_join_friend(void);                       // menu: put my character beside the friend's (in a mission)
+int coop_net_can_join(void);                           // 1 while that is possible
 void coop_net_mission_frame(uint64_t scene);  // called on the guest game thread at the map update
 void coop_net_set_solo(int on);               // solo co-op prototype: move a stand-in ally to the friend's position
 int coop_net_solo(void);

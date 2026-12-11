@@ -400,6 +400,18 @@ static Vitals g_friend_vitals;
 static uint64_t g_friend_vitals_ms;
 static CoopFriend g_panel;
 static volatile int g_panel_on;
+// Status (stream 24, 4 times a second, both ways): my clock, the friend's last clock and how long I held it (round
+// trip), whether a menu is open here, my K.O. count.
+typedef struct { uint32_t sent, echo, held; uint8_t paused, in_mission; uint16_t pad; int32_t ko; } Status;
+static uint32_t g_status_echo;             // the friend's last "sent"
+static uint64_t g_status_echo_ms, g_status_ms;
+static int g_ping_ms = -1, g_friend_paused, g_friend_ko = -1, g_my_paused;
+static volatile int g_join_req;
+// Meals: the dish chosen on the map is one byte of the party block, party+0xa1d (0: none, e.g. 5: sautéed herbs). Choosing
+// one takes its ingredients; the game sets the byte back to 0 after the mission. Stream 25 sends the dish I paid for; when
+// I have none, the friend's is written here (nothing is taken from this save), and taken back if they drop it.
+static uint8_t g_friend_meal, g_meal_borrowed;
+static uint64_t g_friend_meal_ms;
 #define NAME_TABLE 0x132847bfaull          // the heroes' names in unit order, NUL separated ("Link", "Zelda", ...)
 #define LABELS_FROM 0x140000000ull
 #define LABELS_TO 0x142000000ull
@@ -581,6 +593,12 @@ static void drain(void) {
         memcpy(&h, buf, sizeof h);
         if (h.magic == MAGIC && h.stream == 2) {
             if (!g_peer_known) { g_peer = from; g_peer_known = 1; }
+            else if (g_role == COOP_HOST && (int)h.base == CTL_HELLO && now_ms() - g_remote_ms > 3000 &&
+                     (from.sin_addr.s_addr != g_peer.sin_addr.s_addr || from.sin_port != g_peer.sin_port)) {
+                // the guest restarted its game (new port) or came back from another address: talk to it again
+                g_peer = from;
+                rt_log("coop-net: the guest is back, from a new address");
+            }
             g_live = 1, g_remote_ms = now_ms(), g_recvd++;
             int code = (int)h.base;
             if (code == CTL_HELLO && g_role == COOP_HOST) send_ctl(CTL_HELLO_ACK);
@@ -635,6 +653,23 @@ static void drain(void) {
                 }
             }
             g_live = 1, g_remote_ms = now_ms();
+            continue;
+        }
+        if (h.magic == MAGIC && h.stream == 25 && mission_peer && n == (int)sizeof h + 4) {
+            g_friend_meal = (uint8_t)buf[sizeof h], g_friend_meal_ms = now_ms();
+            continue;
+        }
+        if (h.magic == MAGIC && h.stream == 24 && mission_peer && n == (int)(sizeof h + sizeof(Status))) {
+            Status st;
+            memcpy(&st, buf + sizeof h, sizeof st);
+            uint64_t now = now_ms();
+            g_status_echo = st.sent, g_status_echo_ms = now, g_status_ms = now;
+            if (st.echo) {
+                int rtt = (int)((uint32_t)now - st.echo - st.held);
+                if (rtt >= 0 && rtt < 5000) g_ping_ms = g_ping_ms < 0 ? rtt : (g_ping_ms * 3 + rtt) / 4;
+            }
+            g_friend_paused = st.paused, g_friend_ko = st.in_mission ? st.ko : -1;
+            g_live = 1, g_remote_ms = now;
             continue;
         }
         if (h.magic == MAGIC && h.stream == 23 && mission_peer && n == (int)sizeof h + 8 + WEAPON_ROW) {
@@ -2138,6 +2173,16 @@ static void solo_frame(void) {
     if (have && ally_smoothing_enabled()) ally_smoothing_sample(&g_ally_smoothing, t, render_pos, &render_yaw);
     unlock();
     if (have) bomb_frame(table, t, my_char, their_char);
+    // F1 > Coop > "Go to my friend": my character is put a little way from theirs, on my side of them
+    if (g_join_req) {
+        g_join_req = 0;
+        float dx = mine[0] - remote[0], dz = mine[2] - remote[2], d = sqrtf(dx * dx + dz * dz);
+        if (have && isfinite(remote[0]) && isfinite(remote[1]) && isfinite(remote[2])) {
+            float to[3] = {remote[0] + (d > 1 ? dx / d : 1) * 200.f, remote[1], remote[2] + (d > 1 ? dz / d : 0) * 200.f};
+            puppet_place(me, me_off, to, my_yaw);
+            rt_log("coop-solo: joined the friend (%.0f units away)", d);
+        }
+    }
 
     // The stand-in is the ally that is the friend's character (Link when both play the same one). Keep it while its object
     // still is that character; the game unloads allies that are far away, so there may be none.
@@ -3132,6 +3177,7 @@ static void friend_tick(void) {
     // a full special gauge: the game empties the counter and raises the "ready" byte beside it
     if (mine && mem_get(rec + 0x54, &ready, 1) && ready) v.special = v.special_max;
     int shown = in_battle && mem_get(hud + 9, &active, 1) && mem_get(hud + 0x28, &flags, 1) && active && (flags & 0xc);
+    int hud_up = shown;
     // the map / pause screens and the other windows are drawn over the HUD without hiding it: nothing of ours over them
     for (unsigned at = 0x28; shown && at <= 0x270; at = at == 0x28 ? 0x38 : at == 0x38 ? 0x220 : at + 8) {
         uint64_t window = mem_q(ui + at), table = window ? mem_q(window) : 0;
@@ -3163,6 +3209,7 @@ static void friend_tick(void) {
         }
         if (strcmp(now, last) && lines < 400) lines++, strcpy(last, now), rt_log("coop-switch: list %s", now);
     }
+    g_my_paused = hud_up && !shown;   // a menu is drawn over the battle
     lock();
     if (mine && g_peer_known && t - sent_ms >= 100) {
         char pk[sizeof(Hdr) + sizeof(Vitals)];
@@ -3173,7 +3220,9 @@ static void friend_tick(void) {
         sent_ms = t;
     }
     const Vitals *f = &g_friend_vitals;
-    int on = shown && g_peer_known && f->unit && f->hp_max >= 1 && t - g_friend_vitals_ms < 1500;
+    // the friend gone quiet in the middle of a mission: the panel stays with the last values, marked "connection lost"
+    int lost = g_friend_vitals_ms && t - g_friend_vitals_ms >= 3000 && t - g_friend_vitals_ms < 120000 && g_run_start;
+    int on = shown && g_peer_known && f->unit && f->hp_max >= 1 && (t - g_friend_vitals_ms < 1500 || lost);
     if (on) {
         snprintf(g_panel.name, sizeof g_panel.name, "%s", g_friend_name[0] ? g_friend_name : "Ami");
         // the game's switch portraits: mine on top, then the other available heroes in the order of the switch list
@@ -3190,6 +3239,10 @@ static void friend_tick(void) {
         }
         g_panel.unit = f->unit, g_panel.hp = f->hp, g_panel.hp_max = f->hp_max, g_panel.own = f->own;
         g_panel.special = f->special_max > 0 ? (float)f->special / f->special_max : 0;
+        g_panel.ping_ms = t - g_status_ms < 3000 ? g_ping_ms : -1;
+        g_panel.paused = t - g_status_ms < 1500 && g_friend_paused;
+        g_panel.ko = t - g_status_ms < 3000 ? g_friend_ko : -1;
+        g_panel.lost = lost;
     }
     g_panel_on = on;
     unlock();
@@ -3285,6 +3338,10 @@ int coop_net_friend(CoopFriend *out) {
     return 1;
 }
 
+int coop_net_ping(void) { return g_status_ms && now_ms() - g_status_ms < 3000 ? g_ping_ms : -1; }
+int coop_net_can_join(void) { return g_solo_on && g_solo_have_remote && now_ms() - g_solo_remote_ms < 500 && g_my_obj; }
+void coop_net_join_friend(void) { if (coop_net_can_join()) g_join_req = 1; }
+
 void coop_net_tick(void) {
     watch_tick();
     gear_tick();
@@ -3338,6 +3395,43 @@ void coop_net_tick(void) {
         sendto(g_sock, pk, sizeof pk, 0, (struct sockaddr *)&g_peer, sizeof g_peer);
         unit_ms = t;
     }
+    static uint64_t meal_ms;
+    if (g_peer_known && t - meal_ms >= 500) {
+        meal_ms = t;
+        uint64_t entry = mem_q(mem_q(mem_q(0x700277ca50ull) + 0x10) + 0x2b * 8), x = mem_q(entry + 8);
+        uint64_t party = mem_q(x + 0x10) ? mem_q(mem_q(x + 8)) : 0;
+        uint8_t meal = 0, team[4];
+        // only on the map (no mission running) and with a readable party (its four units are below 40)
+        if (party && !g_run_start && mem_get(party + 0x9d8, team, 4) && team[0] && team[0] < 40 && mem_get(party + 0xa1d, &meal, 1)) {
+            if (meal != g_meal_borrowed) g_meal_borrowed = 0;   // a dish of my own (or none) since
+            uint8_t fresh = t - g_friend_meal_ms < 2000 ? g_friend_meal : 0;
+            if (!meal && fresh && fresh < 64) {
+                mem_put(party + 0xa1d, &fresh, 1), g_meal_borrowed = meal = fresh;
+                rt_log("coop-meal: the friend chose dish %u: chosen here too", fresh);
+            } else if (meal && meal == g_meal_borrowed && t - g_friend_meal_ms < 2000 && fresh != meal) {
+                uint8_t none = 0;
+                mem_put(party + 0xa1d, &none, 1), g_meal_borrowed = 0, meal = 0;
+                rt_log("coop-meal: the friend dropped their dish: dropped here too");
+            }
+            char pk[sizeof(Hdr) + 4] = {0};
+            Hdr mh = {MAGIC, 0, 25, 0, 0};
+            memcpy(pk, &mh, sizeof mh);
+            pk[sizeof mh] = (char)(meal != g_meal_borrowed ? meal : 0);
+            sendto(g_sock, pk, sizeof pk, 0, (struct sockaddr *)&g_peer, sizeof g_peer);
+        }
+    }
+    static uint64_t status_ms;
+    if (g_peer_known && t - status_ms >= 250) {
+        char pk[sizeof(Hdr) + sizeof(Status)];
+        Hdr sh = {MAGIC, 0, 24, 0, 0};
+        uint64_t players = mem_q(mem_q(0x700277ca80ull) + 0x10), stat = players ? mem_q(players + 0x2990) : 0;
+        Status st = {(uint32_t)t ? (uint32_t)t : 1, g_status_echo, g_status_echo ? (uint32_t)(t - g_status_echo_ms) : 0,
+                     (uint8_t)g_my_paused, (uint8_t)(stat != 0 && g_run_start != 0), 0, -1};
+        if (stat) mem_get(stat + 0x14, &st.ko, 4);
+        memcpy(pk, &sh, sizeof sh), memcpy(pk + sizeof sh, &st, sizeof st);
+        sendto(g_sock, pk, sizeof pk, 0, (struct sockaddr *)&g_peer, sizeof g_peer);
+        status_ms = t;
+    }
     static uint64_t cur_ms;
     if (g_solo_on && g_peer_known && t - cur_ms >= 500) {   // the hero I play now (stream 23)
         uint64_t players = mem_q(mem_q(0x700277ca80ull) + 0x10), stat = players ? mem_q(players + 0x2990) : 0;
@@ -3371,12 +3465,21 @@ void coop_net_tick(void) {
 }
 
 // Called at the map scene's virtual update, on the game's own thread. The state and offsets are for build C3CF52BF2B05D731.
+static uint64_t g_launch_sheet_ms;
+static uint32_t g_launch_sheet_id;
 void coop_net_mission_frame(uint64_t scene) {
     if (!scene || coop_net_role() == COOP_OFF) return;
     // The address is supplied by the game as this pointer at its map virtual method.
     volatile uint8_t *o = (volatile uint8_t *)(uintptr_t)scene;
     if (*(volatile uint64_t *)(o + 0) != 0x700265bb98ull) return;
     uint32_t state = *(volatile uint32_t *)(o + 0x10);
+    // Research for the guest's launch cinematic: each change of the map's state, with the mission field.
+    static uint32_t logged_state = ~0u;
+    static unsigned state_lines;
+    if (state != logged_state && state_lines < 400) {
+        state_lines++, logged_state = state;
+        rt_log("coop-mission: map state %u (mission field %u)", state, *(volatile uint32_t *)(o + 0xa8));
+    }
     lock();
     drain();
     if (g_role == COOP_HOST && g_live && !g_synced && state == 11 && g_map_previous != 11) {
@@ -3393,12 +3496,26 @@ void coop_net_mission_frame(uint64_t scene) {
         *(volatile uint32_t *)(o + 0xa8) = id;
         *(volatile uint8_t *)(o + 0x94) = 0;
         *(volatile uint32_t *)(o + 0x9c) = 0;
-        *(volatile uint32_t *)(o + 0x10) = 11;
+        // ACR_COOP_LAUNCH_STATE: the state the guest is put in (11 by default, the one the host is seen entering; an
+        // earlier one may play the launch cinematic)
+        const char *launch = getenv("ACR_COOP_LAUNCH_STATE");
+        uint32_t target = launch && atoi(launch) > 7 && atoi(launch) < 20 ? (uint32_t)atoi(launch) : 11;
+        *(volatile uint32_t *)(o + 0x10) = target;
+        if (target == 14) g_launch_sheet_ms = now_ms(), g_launch_sheet_id = id;   // then confirmed below
         g_mission_done_seq = seq; g_mission_in_seq = 0;
         Hdr ack = {MAGIC, seq, 6, 0, 0};
         sendto(g_sock, (const char *)&ack, sizeof ack, 0, (struct sockaddr *)&g_peer, sizeof g_peer);
         rt_log("coop-mission: starting host's mission %u (seq %u)", (unsigned)id, (unsigned)seq);
     }
+    // Experiment (ACR_COOP_LAUNCH_STATE=14): the guest is put on the mission sheet as the host was, then, 0.8 s later, on
+    // state 8 as if "start" had been pressed: the host's own path (14 -> 8 -> 11), which plays the launch cinematic.
+    if (g_launch_sheet_ms && state == 14 && now_ms() - g_launch_sheet_ms >= 800) {
+        if (*(volatile uint32_t *)(o + 0xa8) == g_launch_sheet_id) {
+            *(volatile uint32_t *)(o + 0x10) = 8;
+            rt_log("coop-mission: mission sheet shown, going on to the launch (state 8)");
+        }
+        g_launch_sheet_ms = 0;
+    } else if (g_launch_sheet_ms && state != 14 && now_ms() - g_launch_sheet_ms > 3000) g_launch_sheet_ms = 0;
     g_map_previous = state;
     unlock();
 }
@@ -3467,6 +3584,9 @@ int coop_keep_unit(uint32_t id, uint64_t lr) { (void)id, (void)lr; return 0; }
 int coop_on_despawn(uint64_t e, uint64_t lr, uint64_t fp) { (void)e, (void)lr, (void)fp; return 0; }
 void coop_on_hp(Cpu *c) { (void)c; }
 int coop_net_friend(CoopFriend *out) { (void)out; return 0; }
+int coop_net_ping(void) { return -1; }
+int coop_net_can_join(void) { return 0; }
+void coop_net_join_friend(void) {}
 uint64_t coop_label_color(uint64_t p, uint64_t f) { (void)p; return f; }
 uint32_t coop_on_switch(uint64_t p, uint32_t n, uint32_t s) { (void)p, (void)n; return s; }
 void coop_on_hit(Cpu *c) { (void)c; }

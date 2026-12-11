@@ -99,7 +99,7 @@
       [
         70256,
         0,
-        "    strncat(version, \"  |  AOC COOP v1.0.4\", sizeof version - strlen(version) - 1);\n"
+        "    strncat(version, \"  |  AOC COOP v1.0.5\", sizeof version - strlen(version) - 1);\n"
       ],
       [
         70312,

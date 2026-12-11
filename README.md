@@ -7,7 +7,7 @@
 
 An experimental online co-op mod for [AgeOfCalamityRecomp](https://github.com/eliasm4r/AgeOfCalamityRecomp).
 
-![Co-op version](https://img.shields.io/badge/CO--OP-v1.0.4-cfa654?style=for-the-badge)
+![Co-op version](https://img.shields.io/badge/CO--OP-v1.0.5-cfa654?style=for-the-badge)
 ![Recomp version](https://img.shields.io/badge/RECOMP-0.5.13-235984?style=for-the-badge)
 ![Game update](https://img.shields.io/badge/GAME-1.3.0-235984?style=for-the-badge)
 ![Status](https://img.shields.io/badge/STATUS-EXPERIMENTAL-bc7049?style=for-the-badge)
@@ -22,7 +22,7 @@ An experimental online co-op mod for [AgeOfCalamityRecomp](https://github.com/el
 
 Play missions together online, each on your own PC with your own camera. The host starts the mission and the guest follows. Both players need the same co-op version and access to the chosen mission and characters in their own saves.
 
-> **Early development:** Co-op v1.0.4 is experimental. The 0.5.13 port and source-only installer still need an end-to-end test on two PCs. Some gameplay elements are not synchronized yet; see below.
+> **Early development:** Co-op v1.0.5 is experimental. The 0.5.13 port and source-only installer still need an end-to-end test on two PCs. Some gameplay elements are not synchronized yet; see below.
 
 ## Getting started
 
@@ -58,7 +58,8 @@ The following are planned for future co-op updates:
 - Divine Beast missions
 - Koroks
 - Chests
-- Cooked dishes
+
+Meals selected on the map can now be shared with a player who has no meal selected. This has been tested on two local windows; testing on two PCs is still needed.
 
 ## Credits
 

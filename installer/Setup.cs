@@ -4,6 +4,7 @@ using System;
 using System.Collections.Generic;
 using System.Diagnostics;
 using System.Drawing;
+using System.Drawing.Drawing2D;
 using System.IO;
 using System.IO.Compression;
 using System.Net;
@@ -39,6 +40,9 @@ static class Setup
                 !CoopLauncher.IsNewer("1.0.3", "v1.0.3", "") &&
                 CoopLauncher.IsNewer("1.0.3", "v1.0.35", "") &&
                 CoopLauncher.IsNewer("1.0.35", "v1.0.4", "") &&
+                CoopLauncher.IsNewer("1.0.4", "v1.0.5", "") &&
+                !CoopLauncher.IsNewer("1.0.5", "v1.0.5", "") &&
+                !CoopLauncher.IsNewer("1.0.4", "v1.0.5", "v1.0.5") &&
                 !CoopLauncher.IsNewer("1.0.35", "v1.0.3", "") &&
                 !CoopLauncher.IsNewer("1.0.35", "v1.0.35", "") &&
                 !CoopLauncher.IsNewer("1.0.3", "v1.0.35", "v1.0.35") &&
@@ -81,32 +85,40 @@ static class Setup
             File.WriteAllText(args[1], found ?? "");
             return found == null ? 1 : 0;
         }
-        if (args.Length == 2 && args[0] == "--update-image")
+        // Captures for checking the look: --update-image <png> (question), --update-progress-image <png>, --progress-image <png>
+        if (args.Length == 2 && (args[0] == "--update-image" || args[0] == "--update-progress-image"))
         {
-            using (UpdateDialog d = new UpdateDialog("v1.1"))
+            using (UpdateWindow d = new UpdateWindow("v1.1"))
             {
-                d.Show(); Application.DoEvents();
-                using (Bitmap b = new Bitmap(d.Width, d.Height)) { d.DrawToBitmap(b, new Rectangle(0, 0, d.Width, d.Height)); b.Save(args[1]); }
+                if (args[0] == "--update-progress-image") { d.ShowProgress(true); d.Report(0.47, "Building game code  (8 / 17)"); d.Bar.Snap(); }
+                Capture(d, args[1]);
             }
             return 0;
         }
         if (args.Length == 2 && args[0] == "--launch") return CoopLauncher.Run(args[1]);
         bool playAfterUpdate = args.Length == 2 && args[0] == "--auto-update-play";
         string autoGame = args.Length == 2 && (args[0] == "--auto-update" || playAfterUpdate) ? args[1] : null;
-        SetupForm f = new SetupForm(autoGame, playAfterUpdate);
-        if (args.Length == 2 && args[0] == "--image")
+        if (autoGame != null) return UpdateFlow.Install(autoGame, playAfterUpdate);   // the small window, not this one
+        SetupForm f = new SetupForm(null, false);
+        if (args.Length == 2 && (args[0] == "--image" || args[0] == "--progress-image"))
         {
-            f.Show();
-            for (int i = 0; i < 50; i++) { Application.DoEvents(); Thread.Sleep(20); }
-            using (Bitmap b = new Bitmap(f.Width, f.Height))
-            {
-                f.DrawToBitmap(b, new Rectangle(0, 0, f.Width, f.Height));
-                b.Save(args[1]);
-            }
+            if (args[0] == "--progress-image") f.Demo(0.58, "Building game code  (11 / 17)", false);
+            Capture(f, args[1]);
             return 0;
         }
         Application.Run(f);
         return 0;
+    }
+
+    static void Capture(Form f, string file)
+    {
+        f.Show();
+        for (int i = 0; i < 40; i++) { Application.DoEvents(); Thread.Sleep(20); }
+        using (Bitmap b = new Bitmap(f.Width, f.Height))
+        {
+            f.DrawToBitmap(b, new Rectangle(0, 0, f.Width, f.Height));
+            b.Save(file);
+        }
     }
 
     // Pourquoi ce dossier ne convient pas, ou null s'il convient.
@@ -441,9 +453,26 @@ sealed class UpdateRelease
         }
         return null;
     }
-    public void Download(string path)
+    public void Download(string path) { Download(path, null); }
+    public void Download(string path, Action<double> progress)
     {
-        using (WebClient c = Client()) c.DownloadFile(Url, path);
+        ServicePointManager.SecurityProtocol = SecurityProtocolType.Tls12;
+        HttpWebRequest request = (HttpWebRequest)WebRequest.Create(Url);
+        request.UserAgent = "AoC-Coop-Installer"; request.Timeout = 15000; request.ReadWriteTimeout = 30000;
+        using (WebResponse response = request.GetResponse())
+        using (Stream input = response.GetResponseStream())
+        using (FileStream output = new FileStream(path, FileMode.Create, FileAccess.Write))
+        {
+            byte[] buffer = new byte[64 * 1024];
+            long done = 0;
+            int n;
+            while ((n = input.Read(buffer, 0, buffer.Length)) > 0)
+            {
+                output.Write(buffer, 0, n); done += n;
+                if (done > Size) throw new Exception("Downloaded update is larger than the release says.");
+                if (progress != null) progress(Size > 0 ? (double)done / Size : 0);
+            }
+        }
         if (new FileInfo(path).Length != Size) throw new Exception("Downloaded update size does not match the release.");
         using (SHA256 h = SHA256.Create())
         using (FileStream f = File.OpenRead(path))
@@ -494,35 +523,7 @@ static class CoopLauncher
                 if (release != null && !IsNewer(Setup.InstalledVersion(game), release.Tag, skipped)) release = null;
             }
             catch { release = null; } // Offline or no compatible release: start the game normally.
-            if (release != null)
-            {
-                using (UpdateDialog dialog = new UpdateDialog(release.Tag))
-                {
-                    DialogResult choice = dialog.ShowDialog();
-                    if (choice == DialogResult.Ignore)
-                    {
-                        try { Directory.CreateDirectory(Path.GetDirectoryName(SkipFile)); File.WriteAllText(SkipFile, release.Tag); }
-                        catch (Exception e) { MessageBox.Show("Could not save your skipped version: " + e.Message, "AoC Co-op"); }
-                    }
-                    else if (choice == DialogResult.Yes)
-                    {
-                        if (Setup.GameRunning()) { MessageBox.Show("Close the game before updating.", "AoC Co-op"); return 1; }
-                        try
-                        {
-                            string dir = Path.Combine(Path.GetTempPath(), "AoCCoop-update-" + Guid.NewGuid().ToString("N"));
-                            Directory.CreateDirectory(dir);
-                            string file = Path.Combine(dir, "AoC-Coop-Setup.exe");
-                            release.Download(file);
-                            Process.Start(new ProcessStartInfo(file, "--auto-update-play \"" + game + "\"") { UseShellExecute = true });
-                            return 0;
-                        }
-                        catch (Exception e)
-                        {
-                            if (MessageBox.Show("The update could not be started: " + e.Message + "\n\nStart the installed version instead?", "AoC Co-op", MessageBoxButtons.YesNo, MessageBoxIcon.Warning) != DialogResult.Yes) return 1;
-                        }
-                    }
-                }
-            }
+            if (release != null && UpdateFlow.FromLauncher(release, game) == 0) return 0;   // the new installer starts the game
             Setup.StartGame(game);
             return 0;
         }
@@ -530,116 +531,504 @@ static class CoopLauncher
     }
 }
 
-sealed class UpdateDialog : Form
+// ---------------------------------------------------------------------------------------------------------------------
+// Interface : thème, contrôles dessinés à la main (boutons arrondis, interrupteurs, barre de progression), fenêtres.
+// ---------------------------------------------------------------------------------------------------------------------
+static class Theme
 {
-    public UpdateDialog(string version)
+    public static readonly Color Gold = Color.FromArgb(232, 178, 88), GoldLight = Color.FromArgb(250, 214, 140), GoldDark = Color.FromArgb(196, 132, 48);
+    public static readonly Color Ink = Color.FromArgb(8, 18, 33), Panel = Color.FromArgb(12, 26, 46), Card = Color.FromArgb(19, 38, 64);
+    public static readonly Color CardHover = Color.FromArgb(27, 52, 85), Line = Color.FromArgb(44, 70, 102), Text = Color.FromArgb(234, 241, 248);
+    public static readonly Color Muted = Color.FromArgb(150, 172, 195), Good = Color.FromArgb(110, 222, 170), Bad = Color.FromArgb(255, 140, 120);
+    public static Font Ui(float size, FontStyle style) { return new Font("Segoe UI", size, style); }
+    public static Font Title(float size) { return new Font("Georgia", size, FontStyle.Bold); }
+    public static GraphicsPath Round(RectangleF r, float radius)
     {
-        Text = "AoC Co-op | Update"; ClientSize = new Size(510, 225);
-        StartPosition = FormStartPosition.CenterParent; FormBorderStyle = FormBorderStyle.FixedDialog;
-        MaximizeBox = false; MinimizeBox = false; BackColor = Color.FromArgb(13, 31, 54);
-        Label title = new Label { Text = "A NEW ADVENTURE AWAITS", ForeColor = Color.FromArgb(229, 174, 87), Font = new Font("Georgia", 15f, FontStyle.Bold), Location = new Point(25, 27), Size = new Size(465, 34) };
-        Label info = new Label { Text = "Co-op " + version + " is available. Update now to download and install the latest version automatically.", ForeColor = Color.White, Font = new Font("Segoe UI", 10f), Location = new Point(27, 77), Size = new Size(450, 62) };
-        Controls.Add(title); Controls.Add(info);
-        AddButton("UPDATE", DialogResult.Yes, 26, true);
-        AddButton("NOT NOW", DialogResult.Cancel, 179, false);
-        AddButton("SKIP UPDATE", DialogResult.Ignore, 332, false);
+        GraphicsPath p = new GraphicsPath();
+        float d = Math.Min(radius * 2, Math.Min(r.Width, r.Height));
+        if (d <= 0) { p.AddRectangle(r); return p; }
+        p.AddArc(r.X, r.Y, d, d, 180, 90); p.AddArc(r.Right - d, r.Y, d, d, 270, 90);
+        p.AddArc(r.Right - d, r.Bottom - d, d, d, 0, 90); p.AddArc(r.X, r.Bottom - d, d, d, 90, 90);
+        p.CloseFigure(); return p;
     }
-    void AddButton(string label, DialogResult result, int x, bool primary)
+    [System.Runtime.InteropServices.DllImport("dwmapi.dll")]
+    static extern int DwmSetWindowAttribute(IntPtr hwnd, int attribute, ref int value, int size);
+    public static void DarkTitle(Form f)
     {
-        Button b = new Button { Text = label, DialogResult = result, Location = new Point(x, 159), Size = new Size(145, 39), FlatStyle = FlatStyle.Flat,
-            BackColor = primary ? Color.FromArgb(229, 174, 87) : Color.FromArgb(18, 42, 69),
-            ForeColor = primary ? Color.FromArgb(9, 25, 45) : Color.White, Font = new Font("Segoe UI", 9f, FontStyle.Bold) };
-        b.FlatAppearance.BorderColor = Color.FromArgb(72, 103, 128); Controls.Add(b);
+        try { int on = 1; if (DwmSetWindowAttribute(f.Handle, 20, ref on, 4) != 0) DwmSetWindowAttribute(f.Handle, 19, ref on, 4); }
+        catch { /* older Windows: default title bar */ }
+    }
+    public static void Smooth(Graphics g) { g.SmoothingMode = SmoothingMode.AntiAlias; g.TextRenderingHint = System.Drawing.Text.TextRenderingHint.ClearTypeGridFit; }
+}
+
+// Bouton arrondi : doré (principal), bordé (secondaire) ou simple lien.
+class FlatButton : Control
+{
+    public enum Kind { Primary, Secondary, Link }
+    public Kind Style = Kind.Secondary;
+    bool hover, down;
+    public FlatButton()
+    {
+        SetStyle(ControlStyles.AllPaintingInWmPaint | ControlStyles.OptimizedDoubleBuffer | ControlStyles.UserPaint | ControlStyles.ResizeRedraw, true);
+        Cursor = Cursors.Hand; Font = Theme.Ui(9.5f, FontStyle.Bold);
+    }
+    protected override void OnMouseEnter(EventArgs e) { hover = true; Invalidate(); base.OnMouseEnter(e); }
+    protected override void OnMouseLeave(EventArgs e) { hover = down = false; Invalidate(); base.OnMouseLeave(e); }
+    protected override void OnMouseDown(MouseEventArgs e) { down = true; Invalidate(); base.OnMouseDown(e); }
+    protected override void OnMouseUp(MouseEventArgs e) { down = false; Invalidate(); base.OnMouseUp(e); }
+    protected override void OnEnabledChanged(EventArgs e) { Cursor = Enabled ? Cursors.Hand : Cursors.Default; Invalidate(); base.OnEnabledChanged(e); }
+    protected override void OnTextChanged(EventArgs e) { Invalidate(); base.OnTextChanged(e); }
+    protected override void OnPaint(PaintEventArgs e)
+    {
+        Graphics g = e.Graphics; Theme.Smooth(g);
+        using (SolidBrush back = new SolidBrush(BackColor)) g.FillRectangle(back, ClientRectangle);
+        RectangleF r = new RectangleF(0.5f, 0.5f, Width - 1.5f, Height - 1.5f);
+        Color text;
+        if (Style == Kind.Link)
+            text = !Enabled ? Theme.Line : hover ? Theme.GoldLight : Theme.Muted;
+        else using (GraphicsPath path = Theme.Round(r, Height / 2f))
+        {
+            if (Style == Kind.Primary)
+            {
+                Color a = !Enabled ? Color.FromArgb(70, 82, 98) : down ? Theme.GoldDark : hover ? Theme.GoldLight : Theme.Gold;
+                Color b = !Enabled ? Color.FromArgb(58, 68, 82) : Theme.GoldDark;
+                using (LinearGradientBrush br = new LinearGradientBrush(new RectangleF(0, 0, Width, Height), a, b, 90f)) g.FillPath(br, path);
+                text = Enabled ? Theme.Ink : Color.FromArgb(150, 160, 172);
+            }
+            else
+            {
+                using (SolidBrush br = new SolidBrush(hover && Enabled && !down ? Theme.CardHover : Theme.Card)) g.FillPath(br, path);
+                using (Pen pen = new Pen(hover && Enabled ? Theme.Gold : Theme.Line, 1.2f)) g.DrawPath(pen, path);
+                text = Enabled ? Theme.Text : Theme.Line;
+            }
+        }
+        TextRenderer.DrawText(g, Text, Font, ClientRectangle, text, TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter);
+    }
+}
+
+// Interrupteur avec son texte.
+class Toggle : Control
+{
+    bool on = true, hover;
+    public bool Checked { get { return on; } set { if (on != value) { on = value; Invalidate(); } } }
+    public Toggle()
+    {
+        SetStyle(ControlStyles.AllPaintingInWmPaint | ControlStyles.OptimizedDoubleBuffer | ControlStyles.UserPaint | ControlStyles.ResizeRedraw, true);
+        Cursor = Cursors.Hand; Font = Theme.Ui(9.5f, FontStyle.Regular);
+    }
+    protected override void OnClick(EventArgs e) { if (Enabled) Checked = !Checked; base.OnClick(e); }
+    protected override void OnMouseEnter(EventArgs e) { hover = true; Invalidate(); base.OnMouseEnter(e); }
+    protected override void OnMouseLeave(EventArgs e) { hover = false; Invalidate(); base.OnMouseLeave(e); }
+    protected override void OnEnabledChanged(EventArgs e) { Invalidate(); base.OnEnabledChanged(e); }
+    protected override void OnPaint(PaintEventArgs e)
+    {
+        Graphics g = e.Graphics; Theme.Smooth(g);
+        using (SolidBrush back = new SolidBrush(BackColor)) g.FillRectangle(back, ClientRectangle);
+        float h = Math.Min(Height - 6, 20), w = h * 1.8f, y = (Height - h) / 2f;
+        RectangleF track = new RectangleF(1, y, w, h);
+        using (GraphicsPath p = Theme.Round(track, h / 2))
+        {
+            using (SolidBrush b = new SolidBrush(on ? (Enabled ? Theme.Gold : Color.FromArgb(150, 116, 66)) : Theme.Ink)) g.FillPath(b, p);
+            using (Pen pen = new Pen(on ? Theme.GoldDark : hover ? Theme.Gold : Theme.Line, 1.2f)) g.DrawPath(pen, p);
+        }
+        float k = h - 6, x = on ? track.Right - k - 3 : track.X + 3;
+        using (SolidBrush b = new SolidBrush(on ? Theme.Ink : Theme.Muted)) g.FillEllipse(b, x, y + 3, k, k);
+        Rectangle text = new Rectangle((int)(w + 12), 0, Width - (int)(w + 12), Height);
+        TextRenderer.DrawText(g, Text, Font, text, Enabled ? Theme.Text : Theme.Muted, TextFormatFlags.VerticalCenter | TextFormatFlags.Left);
+    }
+}
+
+// Barre de progression arrondie, dorée, avec un reflet qui défile pendant le travail.
+class ProgressLine : Control
+{
+    double target, shown;
+    float shine;
+    bool working, failed;
+    System.Windows.Forms.Timer timer = new System.Windows.Forms.Timer();
+    public ProgressLine()
+    {
+        SetStyle(ControlStyles.AllPaintingInWmPaint | ControlStyles.OptimizedDoubleBuffer | ControlStyles.UserPaint | ControlStyles.ResizeRedraw, true);
+        timer.Interval = 16;
+        timer.Tick += delegate {
+            shown += (target - shown) * 0.12; if (Math.Abs(target - shown) < 0.0005) shown = target;
+            shine = (shine + 0.012f) % 1.4f; Invalidate();
+            if (!working && shown == target) timer.Stop();
+        };
+    }
+    public double Value { get { return target; } set { target = Math.Max(0, Math.Min(1, value)); timer.Start(); } }
+    public bool Working { get { return working; } set { working = value; timer.Start(); } }
+    public bool Failed { get { return failed; } set { failed = value; Invalidate(); } }
+    public void Reset() { target = shown = 0; failed = false; Invalidate(); }
+    public void Snap() { shown = target; Invalidate(); }   // pour les captures d'écran
+    protected override void Dispose(bool disposing) { if (disposing) timer.Dispose(); base.Dispose(disposing); }
+    protected override void OnPaint(PaintEventArgs e)
+    {
+        Graphics g = e.Graphics; Theme.Smooth(g);
+        using (SolidBrush back = new SolidBrush(BackColor)) g.FillRectangle(back, ClientRectangle);
+        RectangleF r = new RectangleF(0.5f, 0.5f, Width - 1.5f, Height - 1.5f);
+        using (GraphicsPath p = Theme.Round(r, r.Height / 2))
+        {
+            using (SolidBrush b = new SolidBrush(Theme.Ink)) g.FillPath(b, p);
+            using (Pen pen = new Pen(Theme.Line, 1f)) g.DrawPath(pen, p);
+        }
+        float w = (float)(r.Width * shown);
+        if (w < 1) return;
+        RectangleF fill = new RectangleF(r.X, r.Y, Math.Max(w, r.Height), r.Height);
+        using (GraphicsPath p = Theme.Round(fill, r.Height / 2))
+        {
+            Color a = failed ? Theme.Bad : Theme.GoldLight, b = failed ? Color.FromArgb(200, 90, 80) : Theme.GoldDark;
+            using (LinearGradientBrush br = new LinearGradientBrush(new RectangleF(0, 0, Width, Height), a, b, 0f)) g.FillPath(br, p);
+            if (working && !failed)
+            {
+                g.SetClip(p);
+                float bw = Math.Max(40, fill.Width * 0.25f), sx = fill.X - bw + shine * (fill.Width + bw);
+                RectangleF band = new RectangleF(sx, fill.Y, bw, fill.Height);
+                using (LinearGradientBrush s = new LinearGradientBrush(band, Color.Transparent, Color.Transparent, 0f))
+                {
+                    ColorBlend cb = new ColorBlend();
+                    cb.Colors = new Color[] { Color.FromArgb(0, 255, 255, 255), Color.FromArgb(120, 255, 255, 255), Color.FromArgb(0, 255, 255, 255) };
+                    cb.Positions = new float[] { 0f, 0.5f, 1f };
+                    s.InterpolationColors = cb;
+                    g.FillRectangle(s, band);
+                }
+                g.ResetClip();
+            }
+        }
+    }
+}
+
+// Suivi de la compilation locale (lignes « [build] … » de tools/build_local.py) : avancement 0..1 et étape lisible.
+sealed class BuildProgress
+{
+    int generated, clang;
+    const int Generated = 17;     // fichiers C du jeu retouchés et recompilés
+    public double Value;
+    public string Step = "Preparing...";
+    public bool Feed(string line)
+    {
+        if (line == null) return false;
+        string l = line.Trim();
+        double before = Value; string was = Step;
+        if (l.StartsWith("Preparing the source-only build")) { Value = Math.Max(Value, 0.03); Step = "Preparing the build..."; }
+        else if (l.StartsWith("[build]"))
+        {
+            if (l.Contains("Built:")) { Value = Math.Max(Value, 0.9); Step = "Installing..."; }
+            else
+            {
+                if (l.Contains("Verified")) Step = "Checking your Recomp files...";
+                else if (l.Contains("Compiling main_")) { generated++; Step = "Building game code  (" + Math.Min(generated, Generated) + " / " + Generated + ")"; }
+                else if (l.EndsWith("clang.exe")) clang++;
+                int extra = Math.Max(0, clang - generated);   // le module coop (6 fichiers) puis l'édition de liens
+                if (generated >= Generated && extra > 0) Step = extra >= 7 ? "Linking the executable..." : "Building the co-op module...";
+                double part = 0.06 + 0.66 * Math.Min(1.0, generated / (double)Generated) + 0.18 * Math.Min(1.0, extra / 7.0);
+                Value = Math.Max(Value, Math.Min(0.89, part));
+            }
+        }
+        else if (l.StartsWith("Save backed up")) { Value = Math.Max(Value, 0.93); Step = "Save backed up"; }
+        else if (l.StartsWith("Previous co-op executable")) Value = Math.Max(Value, 0.96);
+        else if (l.StartsWith("Co-op built and installed")) { Value = Math.Max(Value, 0.98); Step = "Finishing..."; }
+        else if (l.StartsWith("Done.")) { Value = 1; Step = "Ready to play!"; }
+        return Value != before || Step != was;
+    }
+}
+
+// Partie droite de la grande fenêtre : dégradé, losanges dorés, titre, version.
+class HeroPanel : Control
+{
+    public string Version = "";
+    public Image Art;
+    public HeroPanel() { SetStyle(ControlStyles.AllPaintingInWmPaint | ControlStyles.OptimizedDoubleBuffer | ControlStyles.UserPaint | ControlStyles.ResizeRedraw, true); }
+    protected override void OnPaint(PaintEventArgs e)
+    {
+        Graphics g = e.Graphics; Theme.Smooth(g);
+        Rectangle all = ClientRectangle;
+        if (Art != null)
+        {
+            g.DrawImage(Art, all);
+            using (SolidBrush veil = new SolidBrush(Color.FromArgb(120, Theme.Ink))) g.FillRectangle(veil, all);
+        }
+        else
+            using (LinearGradientBrush b = new LinearGradientBrush(all, Color.FromArgb(24, 52, 88), Theme.Ink, 65f)) g.FillRectangle(b, all);
+        using (Pen edge = new Pen(Color.FromArgb(90, Theme.Gold), 1f)) g.DrawLine(edge, 0, 0, 0, Height);
+        float cx = Width / 2f, cy = Height * 0.42f;
+        for (int i = 0; i < 4; i++)
+        {
+            float s = 78 + i * 44;
+            PointF[] d = { new PointF(cx, cy - s), new PointF(cx + s, cy), new PointF(cx, cy + s), new PointF(cx - s, cy) };
+            using (Pen p = new Pen(Color.FromArgb(80 - i * 18, Theme.Gold), 1.3f)) g.DrawPolygon(p, d);
+        }
+        using (Font big = Theme.Title(46f))
+            TextRenderer.DrawText(g, "AOC", big, new Rectangle(0, (int)cy - 46, Width, 80), Theme.Gold, TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter);
+        using (Font f = Theme.Ui(9f, FontStyle.Bold))
+            TextRenderer.DrawText(g, "O N L I N E    C O - O P", f, new Rectangle(0, (int)cy + 42, Width, 24), Theme.Text, TextFormatFlags.HorizontalCenter);
+        using (Font f = Theme.Ui(9.5f, FontStyle.Italic))
+            TextRenderer.DrawText(g, "Two players. One adventure.", f, new Rectangle(0, (int)cy + 72, Width, 24), Theme.Muted, TextFormatFlags.HorizontalCenter);
+        if (Version.Length > 0)
+        {
+            string v = "VERSION  " + Version;
+            using (Font f = Theme.Ui(8.5f, FontStyle.Bold))
+            {
+                Size sz = TextRenderer.MeasureText(v, f);
+                RectangleF pill = new RectangleF(cx - sz.Width / 2f - 14, Height - 62, sz.Width + 28, 28);
+                using (GraphicsPath p = Theme.Round(pill, 14))
+                {
+                    using (SolidBrush b = new SolidBrush(Color.FromArgb(170, Theme.Card))) g.FillPath(b, p);
+                    using (Pen pen = new Pen(Theme.GoldDark, 1f)) g.DrawPath(pen, p);
+                }
+                TextRenderer.DrawText(g, v, f, Rectangle.Round(pill), Theme.Gold, TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter);
+            }
+        }
+    }
+}
+
+// Carte arrondie servant de fond à un groupe de contrôles.
+class CardPanel : Panel
+{
+    public CardPanel()
+    {
+        SetStyle(ControlStyles.AllPaintingInWmPaint | ControlStyles.OptimizedDoubleBuffer | ControlStyles.UserPaint | ControlStyles.ResizeRedraw, true);
+        BackColor = Theme.Card;
+    }
+    protected override void OnPaint(PaintEventArgs e)
+    {
+        Graphics g = e.Graphics; Theme.Smooth(g);
+        using (SolidBrush outside = new SolidBrush(Theme.Panel)) g.FillRectangle(outside, ClientRectangle);
+        using (GraphicsPath p = Theme.Round(new RectangleF(0.5f, 0.5f, Width - 1.5f, Height - 1.5f), 12))
+        {
+            using (SolidBrush b = new SolidBrush(Theme.Card)) g.FillPath(b, p);
+            using (Pen pen = new Pen(Theme.Line, 1f)) g.DrawPath(pen, p);
+        }
+    }
+}
+
+// Petite fenêtre des mises à jour : la question (mettre à jour, plus tard, ignorer), puis la progression.
+sealed class UpdateWindow : Form
+{
+    public Label Heading = new Label(), Info = new Label(), Step = new Label(), Percent = new Label();
+    public ProgressLine Bar = new ProgressLine();
+    public FlatButton UpdateNow = new FlatButton(), Later = new FlatButton(), Skip = new FlatButton(), CloseButton = new FlatButton();
+    public UpdateWindow(string version)
+    {
+        Text = "AoC Co-op | Update"; Font = Theme.Ui(9f, FontStyle.Regular);
+        AutoScaleDimensions = new SizeF(96, 96); AutoScaleMode = AutoScaleMode.Dpi;
+        ClientSize = new Size(540, 250); FormBorderStyle = FormBorderStyle.FixedSingle; MaximizeBox = false; MinimizeBox = false;
+        StartPosition = FormStartPosition.CenterScreen; BackColor = Theme.Panel; ShowIcon = false;
+        HandleCreated += delegate { Theme.DarkTitle(this); };
+        Panel rule = new Panel(); rule.SetBounds(0, 0, 540, 4); rule.BackColor = Theme.Gold; Controls.Add(rule);
+        Label eyebrow = new Label { Text = "AGE OF CALAMITY  ·  ONLINE CO-OP", ForeColor = Theme.Gold, Font = Theme.Ui(8f, FontStyle.Bold), Location = new Point(30, 24), Size = new Size(480, 18) };
+        Heading.SetBounds(28, 44, 480, 38); Heading.ForeColor = Theme.Text; Heading.Font = Theme.Title(17f); Heading.Text = "A new adventure awaits";
+        Info.SetBounds(30, 88, 480, 44); Info.ForeColor = Theme.Muted; Info.Font = Theme.Ui(10f, FontStyle.Regular);
+        Info.Text = "Co-op " + version + " is available. It downloads, builds and installs by itself, then the game starts.";
+        Controls.Add(eyebrow); Controls.Add(Heading); Controls.Add(Info);
+        Button(UpdateNow, "UPDATE NOW", 30, 176, 170, FlatButton.Kind.Primary);
+        Button(Later, "NOT NOW", 210, 176, 140, FlatButton.Kind.Secondary);
+        Button(Skip, "SKIP THIS VERSION", 360, 176, 150, FlatButton.Kind.Secondary);
+        Step.SetBounds(30, 140, 380, 22); Step.ForeColor = Theme.Text; Step.Font = Theme.Ui(9.5f, FontStyle.Regular);
+        Percent.SetBounds(410, 140, 100, 22); Percent.ForeColor = Theme.Gold; Percent.Font = Theme.Ui(9.5f, FontStyle.Bold);
+        Percent.TextAlign = ContentAlignment.MiddleRight;
+        Bar.SetBounds(30, 168, 480, 14); Bar.BackColor = Theme.Panel;
+        Button(CloseButton, "CLOSE", 380, 196, 130, FlatButton.Kind.Secondary);
+        Controls.Add(Step); Controls.Add(Percent); Controls.Add(Bar);
+        ShowProgress(false);
+    }
+    void Button(FlatButton b, string text, int x, int y, int w, FlatButton.Kind kind)
+    {
+        b.Text = text; b.Style = kind; b.SetBounds(x, y, w, 42); b.BackColor = Theme.Panel; Controls.Add(b);
+    }
+    // Passe de la question à la progression.
+    public void ShowProgress(bool progress)
+    {
+        UpdateNow.Visible = Later.Visible = Skip.Visible = !progress;
+        Step.Visible = Percent.Visible = Bar.Visible = progress;
+        CloseButton.Visible = false;
+        ClientSize = new Size(ClientSize.Width, LogicalToDeviceUnits(progress ? 208 : 250));
+        if (progress) { Heading.Text = "Updating co-op"; Info.Text = "Please keep this window open. Your saves are not touched."; }
+    }
+    public void Report(double value, string step)
+    {
+        if (InvokeRequired) { BeginInvoke(new Action<double, string>(Report), value, step); return; }
+        Bar.Value = value; Bar.Working = value < 1;
+        if (step != null) Step.Text = step;
+        Percent.Text = (int)Math.Round(value * 100) + " %";
+    }
+    public void Fail(string message)
+    {
+        if (InvokeRequired) { BeginInvoke(new Action<string>(Fail), message); return; }
+        Bar.Working = false; Bar.Failed = true; Heading.Text = "Update failed";
+        Step.Text = ""; Percent.Text = ""; Info.Text = message; Info.ForeColor = Theme.Bad;
+        ClientSize = new Size(ClientSize.Width, LogicalToDeviceUnits(250));
+        CloseButton.Visible = true;
+    }
+}
+
+// Mise à jour depuis le lanceur : la question puis le téléchargement dans la petite fenêtre ; le nouvel installateur
+// prend la suite dans une petite fenêtre identique (--auto-update-play), sans passer par la grande fenêtre.
+static class UpdateFlow
+{
+    // Renvoie 0 si la mise à jour est partie (le jeu sera lancé par le nouvel installateur), -1 sinon.
+    public static int FromLauncher(UpdateRelease release, string game)
+    {
+        int result = -1;
+        using (UpdateWindow w = new UpdateWindow(release.Tag))
+        {
+            w.Later.Click += delegate { w.Close(); };
+            w.Skip.Click += delegate {
+                try { Directory.CreateDirectory(Path.GetDirectoryName(CoopLauncher.SkipFile)); File.WriteAllText(CoopLauncher.SkipFile, release.Tag); }
+                catch { }
+                w.Close();
+            };
+            w.CloseButton.Click += delegate { w.Close(); };
+            w.UpdateNow.Click += delegate {
+                if (Setup.GameRunning()) { MessageBox.Show(w, "Close the game before updating.", "AoC Co-op"); return; }
+                w.ShowProgress(true); w.Report(0, "Downloading " + release.Tag + "...");
+                Thread t = new Thread(delegate()
+                {
+                    try
+                    {
+                        string dir = Path.Combine(Path.GetTempPath(), "AoCCoop-update-" + Guid.NewGuid().ToString("N"));
+                        Directory.CreateDirectory(dir);
+                        string file = Path.Combine(dir, "AoC-Coop-Setup.exe");
+                        release.Download(file, delegate(double part) { w.Report(0.12 * part, "Downloading " + release.Tag + "..."); });
+                        w.Report(0.12, "Starting the update...");
+                        Process.Start(new ProcessStartInfo(file, "--auto-update-play \"" + game + "\"") { UseShellExecute = true });
+                        result = 0;
+                        w.BeginInvoke(new Action(delegate { w.Close(); }));
+                    }
+                    catch (Exception e) { w.Fail("The update could not be downloaded: " + e.Message + " Close this window to play the installed version."); }
+                });
+                t.IsBackground = true; t.Start();
+            };
+            Application.Run(w);
+        }
+        return result;
+    }
+
+    // Dans le nouvel installateur : compilation et installation dans la petite fenêtre, puis lancement du jeu.
+    public static int Install(string game, bool play)
+    {
+        int code = 1;
+        using (UpdateWindow w = new UpdateWindow(Setup.Version))
+        {
+            w.ShowProgress(true);
+            w.Report(0.12, "Preparing the build...");
+            w.CloseButton.Click += delegate { w.Close(); };
+            w.Shown += delegate {
+                if (Setup.Resolve(game) == null) { w.Fail("No compatible Recomp installation was found in " + game + "."); return; }
+                if (Setup.GameRunning()) { w.Fail("Close the game, then start the update again."); return; }
+                BuildProgress progress = new BuildProgress();
+                Thread t = new Thread(delegate()
+                {
+                    try
+                    {
+                        Setup.Install(game, true, delegate(string line) {
+                            if (progress.Feed(line)) w.Report(0.12 + 0.88 * progress.Value, progress.Step);
+                        });
+                        string shortcutPath = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.DesktopDirectory), Setup.Shortcut);
+                        if (File.Exists(shortcutPath)) Setup.MakeShortcut(game);
+                        w.Report(1, play ? "Done! Starting the game..." : "Done! Co-op " + Setup.Version + " is installed.");
+                        code = 0;
+                        Thread.Sleep(900);
+                        w.BeginInvoke(new Action(delegate {
+                            try { if (play) Setup.StartGame(game); }
+                            catch (Exception e) { MessageBox.Show(w, "Could not launch the game: " + e.Message, "AoC Co-op"); }
+                            w.Close();
+                        }));
+                    }
+                    catch (Exception e) { w.Fail(e.Message); }
+                });
+                t.SetApartmentState(ApartmentState.STA); t.IsBackground = true; t.Start();
+            };
+            Application.Run(w);
+        }
+        return code;
     }
 }
 
 class SetupForm : Form
 {
     TextBox folder = new TextBox(), report = new TextBox();
-    Label state = new Label();
-    CheckBox backup = new CheckBox(), shortcut = new CheckBox(), firewall = new CheckBox();
-    Button browse = new Button(), install = new Button(), play = new Button(), remove = new Button(), logs = new Button();
-    bool busy;
+    Label state = new Label(), dot = new Label(), step = new Label(), percent = new Label(), how = new Label();
+    Toggle backup = new Toggle(), shortcut = new Toggle(), firewall = new Toggle();
+    FlatButton browse = new FlatButton(), install = new FlatButton(), play = new FlatButton(), remove = new FlatButton(), logs = new FlatButton(), details = new FlatButton();
+    ProgressLine bar = new ProgressLine();
+    BuildProgress progress;
+    bool busy, detailsOpen;
     string autoGame;
     bool playAfterUpdate;
     string seen;   // dernier dossier examiné
-
-    static readonly Color Accent = Color.FromArgb(229, 174, 87), Good = Color.FromArgb(122, 224, 195), Bad = Color.FromArgb(255, 158, 133);
-    static readonly Color Ink = Color.FromArgb(9, 25, 45), PanelColor = Color.FromArgb(13, 31, 54), Card = Color.FromArgb(18, 42, 69), Muted = Color.FromArgb(167, 190, 210);
     Panel content = new Panel();
+    HeroPanel hero = new HeroPanel();
+    const int W = 600;
 
     public SetupForm(string automaticGame, bool playAfter)
     {
         autoGame = automaticGame;
         playAfterUpdate = playAfter;
         Text = "Age of Calamity | Online Co-op";
-        Font = new Font("Segoe UI", 9f);
+        Font = Theme.Ui(9f, FontStyle.Regular);
         AutoScaleDimensions = new SizeF(96, 96);
         AutoScaleMode = AutoScaleMode.Dpi;
-        ClientSize = new Size(1000, 680);
+        ClientSize = new Size(1000, 660);
         FormBorderStyle = FormBorderStyle.FixedSingle;
         MaximizeBox = false;
         StartPosition = FormStartPosition.CenterScreen;
-        BackColor = Ink;
+        BackColor = Theme.Panel;
+        HandleCreated += delegate { Theme.DarkTitle(this); };
+
+        hero.SetBounds(W, 0, 1000 - W, 660); hero.Version = Setup.Version;
         // Optional locally supplied artwork is never packaged in the public installer.
         string background = Path.Combine(Path.GetDirectoryName(Application.ExecutablePath), "background.jpg");
         if (File.Exists(background))
-        {
-            try { using (Image img = Image.FromFile(background)) BackgroundImage = new Bitmap(img); }
-            catch { /* Artwork is optional. */ }
-            BackgroundImageLayout = ImageLayout.Stretch;
-        }
-        if (BackgroundImage == null)
-        {
-            Label mark = Add(this, new Label(), "AOC", 680, 235, 280, 100);
-            mark.Font = new Font("Georgia", 52f, FontStyle.Bold); mark.ForeColor = Accent;
-            mark.TextAlign = ContentAlignment.MiddleCenter;
-            Label word = Add(this, new Label(), "O N L I N E   C O - O P", 680, 345, 280, 30);
-            word.ForeColor = Color.FromArgb(210, 225, 237); word.TextAlign = ContentAlignment.MiddleCenter;
-            Label note = Add(this, new Label(), "Two players. One adventure.", 680, 390, 280, 30);
-            note.ForeColor = Muted; note.TextAlign = ContentAlignment.MiddleCenter;
-        }
+            try { using (Image img = Image.FromFile(background)) hero.Art = new Bitmap(img); } catch { /* Artwork is optional. */ }
+        Controls.Add(hero);
 
-        content.SetBounds(0, 0, 630, 680);
-        content.BackColor = PanelColor;
-        Controls.Add(content);
-        Label eyebrow = Add(content, new Label(), "A G E   O F   C A L A M I T Y    /    R E C O M P", 32, 24, 560, 19);
-        eyebrow.ForeColor = Accent; eyebrow.Font = new Font("Segoe UI", 8f, FontStyle.Bold);
-        Label heading = Add(content, new Label(), "ADVENTURE, TOGETHER.", 29, 48, 570, 40);
-        heading.ForeColor = Color.White; heading.Font = new Font("Georgia", 19f, FontStyle.Bold);
-        Label subtitle = Add(content, new Label(), "Source-only local builder    ·    Build " + Setup.Version, 33, 91, 560, 21);
-        subtitle.ForeColor = Muted;
-        Panel rule = new Panel(); rule.SetBounds(33, 122, 558, 2); rule.BackColor = Accent; content.Controls.Add(rule);
+        content.SetBounds(0, 0, W, 660); content.BackColor = Theme.Panel; Controls.Add(content);
+        Label eyebrow = Add(content, new Label(), "AGE OF CALAMITY  ·  RECOMP", 40, 30, 500, 18);
+        eyebrow.ForeColor = Theme.Gold; eyebrow.Font = Theme.Ui(8.5f, FontStyle.Bold);
+        Label heading = Add(content, new Label(), "Adventure, together.", 37, 50, 520, 44);
+        heading.ForeColor = Theme.Text; heading.Font = Theme.Title(22f);
+        Label subtitle = Add(content, new Label(), "Builds the co-op mod on this PC from your own Recomp files.", 40, 96, 520, 20);
+        subtitle.ForeColor = Theme.Muted;
 
-        Title("01    GAME LOCATION", 142);
-        folder.SetBounds(33, 171, 445, 27); folder.BackColor = Card; folder.ForeColor = Color.White;
-        folder.BorderStyle = BorderStyle.FixedSingle; folder.TextChanged += delegate { Check(); }; content.Controls.Add(folder);
-        Button(browse, "BROWSE", 487, 169, 105, 30, Browse);
-        state.SetBounds(34, 204, 558, 36); state.ForeColor = Muted; content.Controls.Add(state);
+        // 1. Emplacement du jeu
+        CardPanel where = Card(40, 134, 520, 104, "GAME LOCATION");
+        folder.SetBounds(18, 40, 370, 26); folder.BackColor = Theme.Ink; folder.ForeColor = Theme.Text; folder.Font = Theme.Ui(9.5f, FontStyle.Regular);
+        folder.BorderStyle = BorderStyle.FixedSingle; folder.TextChanged += delegate { Check(); }; where.Controls.Add(folder);
+        Btn(where, browse, "BROWSE", 398, 36, 104, 34, FlatButton.Kind.Secondary, Browse);
+        dot.SetBounds(16, 74, 16, 22); dot.Text = "●"; dot.Font = Theme.Ui(9f, FontStyle.Bold); where.Controls.Add(dot);
+        state.SetBounds(34, 74, 470, 22); state.ForeColor = Theme.Muted; where.Controls.Add(state);
+        dot.BackColor = state.BackColor = Theme.Card;
 
-        Title("02    INSTALL OPTIONS", 248);
-        Option(backup, "Back up my save before installing (recommended)", 278);
-        Option(shortcut, "Create an AoC Coop desktop shortcut", 305);
-        Option(firewall, "Allow co-op through Windows Firewall (admin required)", 332);
+        // 2. Options
+        CardPanel opts = Card(40, 250, 520, 128, "OPTIONS");
+        Opt(opts, backup, "Back up my save before installing (recommended)", 38);
+        Opt(opts, shortcut, "Create an AoC Coop desktop shortcut", 66);
+        Opt(opts, firewall, "Allow co-op through Windows Firewall (asks for admin rights)", 94);
 
-        Button(install, "INSTALL CO-OP", 33, 371, 218, 42, DoInstall);
-        install.BackColor = Accent; install.ForeColor = Ink; install.Font = new Font("Segoe UI", 10f, FontStyle.Bold);
-        Button(play, "PLAY CO-OP", 260, 371, 162, 42, DoPlay);
-        Button(remove, "UNINSTALL", 431, 371, 161, 42, DoRemove);
+        // 3. Actions et progression
+        Btn(content, install, "INSTALL CO-OP", 40, 394, 250, 48, FlatButton.Kind.Primary, DoInstall);
+        install.Font = Theme.Ui(10.5f, FontStyle.Bold);
+        Btn(content, play, "PLAY", 300, 394, 125, 48, FlatButton.Kind.Secondary, DoPlay);
+        Btn(content, remove, "UNINSTALL", 435, 394, 125, 48, FlatButton.Kind.Secondary, DoRemove);
 
-        report.SetBounds(33, 425, 559, 56); report.Multiline = true; report.ReadOnly = true;
-        report.ScrollBars = ScrollBars.Vertical; report.BackColor = Ink; report.ForeColor = Color.FromArgb(207, 220, 230);
-        report.BorderStyle = BorderStyle.FixedSingle; content.Controls.Add(report);
+        step.SetBounds(40, 458, 400, 22); step.ForeColor = Theme.Text; step.Font = Theme.Ui(9.5f, FontStyle.Regular); content.Controls.Add(step);
+        percent.SetBounds(440, 458, 120, 22); percent.ForeColor = Theme.Gold; percent.Font = Theme.Ui(9.5f, FontStyle.Bold);
+        percent.TextAlign = ContentAlignment.MiddleRight; content.Controls.Add(percent);
+        bar.SetBounds(40, 484, 520, 14); bar.BackColor = Theme.Panel; content.Controls.Add(bar);
+        Btn(content, details, "Show details", 36, 504, 100, 24, FlatButton.Kind.Link, ToggleDetails);
+        details.Font = Theme.Ui(8.5f, FontStyle.Underline);
 
-        Title("03    HOW TO PLAY", 499);
-        Label how = Add(content, new Label(),
-            "1   Both players need game 1.3.0, Recomp 0.5.13 and the same mod version.\r\n" +
-            "2   Launch co-op, open F1 > Coop and choose your name.\r\n" +
-            "3   Connect via a VPN; the host shares their VPN address.\r\n" +
-            "4   The guest joins that IP and stays on the map; the host starts a mission.",
-            34, 530, 558, 94);
-        how.ForeColor = Color.FromArgb(210, 225, 237); how.Font = new Font("Segoe UI", 8.5f);
-        Button(logs, "EXPORT LOGS", 33, 635, 160, 28, DoLogs);
+        report.SetBounds(40, 532, 520, 66); report.Multiline = true; report.ReadOnly = true; report.Visible = false;
+        report.ScrollBars = ScrollBars.Vertical; report.BackColor = Theme.Ink; report.ForeColor = Color.FromArgb(200, 214, 228);
+        report.Font = new Font("Consolas", 8.5f); report.BorderStyle = BorderStyle.FixedSingle; content.Controls.Add(report);
+
+        // Aide, à la place des détails quand ceux-ci sont cachés
+        Add(content, how, "Both players need game 1.3.0, Recomp 0.5.13 and the same co-op version. Launch co-op, open F1 > Coop, " +
+            "connect through a VPN (the host shares their address), then the host starts a mission from the map.", 40, 538, 520, 52);
+        how.ForeColor = Theme.Muted; how.Font = Theme.Ui(8.5f, FontStyle.Regular);
+        Btn(content, logs, "EXPORT LOGS", 40, 608, 130, 32, FlatButton.Kind.Secondary, DoLogs);
+        logs.Font = Theme.Ui(8.5f, FontStyle.Bold);
+        SetProgress(0, "");
         Check();
         Shown += delegate {
             if (autoGame != null)
@@ -653,35 +1042,67 @@ class SetupForm : Form
         };
     }
 
+    // pour les captures : une installation en cours, à mi-chemin
+    public void Demo(double value, string text, bool openDetails)
+    {
+        busy = true; Check(); folder.Text = folder.Text.Length == 0 ? "C:\\Users\\you\\AppData\\Local\\AgeOfCalamityRecomp\\dist\\AgeOfCalamityRecomp" : folder.Text;
+        SetProgress(value, text); bar.Snap();
+        if (openDetails) { ToggleDetails(); report.Text = "[build] Verified 22 source transformations.\r\n[build] Compiling main_0084.c\r\n[build] clang.exe\r\n"; }
+    }
+
     static Label Add(Control parent, Label l, string text, int x, int y, int w, int h)
     {
-        l.Text = text; l.SetBounds(x, y, w, h); parent.Controls.Add(l); return l;
+        l.Text = text; l.SetBounds(x, y, w, h); l.BackColor = parent.BackColor; parent.Controls.Add(l); return l;
     }
 
-    void Title(string text, int y)
+    CardPanel Card(int x, int y, int w, int h, string title)
     {
-        Label l = Add(content, new Label(), text, 33, y, 560, 20);
-        l.Font = new Font("Segoe UI", 8.5f, FontStyle.Bold); l.ForeColor = Accent;
+        CardPanel c = new CardPanel(); c.SetBounds(x, y, w, h); content.Controls.Add(c);
+        Label t = Add(c, new Label(), title, 18, 12, 300, 18);
+        t.ForeColor = Theme.Gold; t.Font = Theme.Ui(8.5f, FontStyle.Bold);
+        return c;
     }
 
-    void Option(CheckBox b, string text, int y)
+    void Opt(Control parent, Toggle t, string text, int y)
     {
-        b.Text = text; b.Checked = true; b.SetBounds(34, y, 558, 23);
-        b.ForeColor = Color.FromArgb(220, 232, 241); b.FlatStyle = FlatStyle.Flat; content.Controls.Add(b);
+        t.Text = text; t.SetBounds(18, y, 490, 26); t.BackColor = Theme.Card; parent.Controls.Add(t);
     }
 
-    void Button(Button b, string text, int x, int y, int w, int h, Action click)
+    void Btn(Control parent, FlatButton b, string text, int x, int y, int w, int h, FlatButton.Kind kind, Action click)
     {
-        b.Text = text; b.SetBounds(x, y, w, h); b.FlatStyle = FlatStyle.Flat;
-        b.FlatAppearance.BorderColor = Color.FromArgb(72, 103, 128); b.FlatAppearance.BorderSize = 1;
-        b.BackColor = Card; b.ForeColor = Color.FromArgb(230, 238, 245);
-        b.Font = new Font("Segoe UI", 8.5f, FontStyle.Bold); b.Click += delegate { click(); }; content.Controls.Add(b);
+        b.Text = text; b.Style = kind; b.SetBounds(x, y, w, h); b.BackColor = parent.BackColor;
+        b.Click += delegate { if (b.Enabled) click(); }; parent.Controls.Add(b);
+    }
+
+    void ToggleDetails()
+    {
+        detailsOpen = !detailsOpen;
+        report.Visible = detailsOpen;
+        how.Visible = !detailsOpen;
+        details.Text = detailsOpen ? "Hide details" : "Show details";
+    }
+
+    void SetProgress(double value, string text)
+    {
+        bar.Visible = step.Visible = percent.Visible = busy || value > 0;
+        bar.Value = value;
+        bar.Working = busy && value < 1;
+        step.Text = text;
+        percent.Text = busy || value > 0 ? (int)Math.Round(value * 100) + " %" : "";
     }
 
     void Say(string s)
     {
-        if (InvokeRequired) { Invoke(new Action<string>(Say), s); return; }
+        if (InvokeRequired) { BeginInvoke(new Action<string>(Say), s); return; }
         report.AppendText(s + "\r\n");
+        if (s.StartsWith("ERROR"))
+        {
+            bar.Failed = true; bar.Working = false; step.ForeColor = Theme.Bad; percent.Text = "";
+            step.Text = s.Substring(s.IndexOf(':') + 1).Trim();
+            return;
+        }
+        if (progress != null) { if (progress.Feed(s)) SetProgress(progress.Value, progress.Step); }
+        else { step.Text = s; step.ForeColor = Theme.Text; }
     }
 
     string Game { get { return Setup.Resolve(folder.Text); } }
@@ -698,19 +1119,22 @@ class SetupForm : Form
             shortcut.Checked = firewall.Checked = !installed;
         }
         install.Text = !installed ? "INSTALL CO-OP" : current ? "REINSTALL" : "UPDATE CO-OP";
-        if (folder.Text.Length == 0) { state.Text = "Searching for the game..."; state.ForeColor = Muted; }
-        else if (g == null) { state.Text = "Cannot use this folder: " + Setup.Why(folder.Text.Trim().Trim('"')); state.ForeColor = Bad; }
+        Color tint;
+        if (folder.Text.Length == 0) { state.Text = "Searching for the game..."; tint = Theme.Muted; }
+        else if (g == null) { state.Text = "Cannot use this folder: " + Setup.Why(folder.Text.Trim().Trim('"')); tint = Theme.Bad; }
         else
         {
-            state.Text = !installed ? "Recomp found. Ready to build locally."
-                : current ? "The co-op mod is up to date (build " + version + ")."
-                : "Update available: installed " + (version.Length == 0 ? "an older build" : "build " + version) + ", this file has build " + Setup.Version + ".";
-            state.ForeColor = installed && !current ? Accent : Good;
+            state.Text = !installed ? "Recomp found. Ready to build the co-op mod."
+                : current ? "Co-op " + version + " is installed and up to date."
+                : "Update available: installed " + (version.Length == 0 ? "an older version" : version) + ", this installer has " + Setup.Version + ".";
+            tint = installed && !current ? Theme.Gold : Theme.Good;
         }
+        state.ForeColor = tint == Theme.Muted ? Theme.Muted : Theme.Text; dot.ForeColor = tint;
         install.Enabled = g != null && !busy;
         play.Enabled = remove.Enabled = installed && !busy;
         logs.Enabled = g != null && !busy;
         browse.Enabled = folder.Enabled = !busy;
+        backup.Enabled = shortcut.Enabled = firewall.Enabled = !busy;
     }
 
     void Detect()
@@ -746,46 +1170,15 @@ class SetupForm : Form
         t.Start();
     }
 
+    // Cet installateur est plus ancien que la dernière version publiée : la petite fenêtre de mise à jour prend le relais.
     void OfferUpdate(UpdateRelease release)
     {
-        string installed = Game == null ? null : Setup.InstalledVersion(Game);
-        if (installed != null && !CoopLauncher.IsNewer(installed, release.Tag, "")) return;
-        using (UpdateDialog dialog = new UpdateDialog(release.Tag))
-        {
-            DialogResult choice = dialog.ShowDialog(this);
-            if (choice == DialogResult.Ignore)
-            {
-                try { Directory.CreateDirectory(Path.GetDirectoryName(SkipFile)); File.WriteAllText(SkipFile, release.Tag); }
-                catch (Exception e) { Say("Could not save skipped version: " + e.Message); }
-            }
-            else if (choice == DialogResult.Yes)
-            {
-                string game = Game;
-                if (game == null) { Say("Select your compatible Recomp folder before updating."); return; }
-                if (!GameClosed()) return;
-                busy = true; Check(); Say("Downloading co-op " + release.Tag + " from GitHub Releases...");
-                Thread t = new Thread(delegate()
-                {
-                    try
-                    {
-                        string dir = Path.Combine(Path.GetTempPath(), "AoCCoop-update-" + Guid.NewGuid().ToString("N"));
-                        Directory.CreateDirectory(dir);
-                        string file = Path.Combine(dir, "AoC-Coop-Setup.exe");
-                        release.Download(file);
-                        BeginInvoke(new Action(delegate {
-                            try
-                            {
-                                Process.Start(new ProcessStartInfo(file, "--auto-update \"" + game + "\"") { UseShellExecute = true });
-                                Close();
-                            }
-                            catch (Exception e) { busy = false; Check(); Say("Could not start update: " + e.Message); }
-                        }));
-                    }
-                    catch (Exception e) { BeginInvoke(new Action(delegate { busy = false; Check(); Say("Update failed: " + e.Message); })); }
-                });
-                t.IsBackground = true; t.Start();
-            }
-        }
+        string game = Game;
+        string installed = game == null ? null : Setup.InstalledVersion(game);
+        if (busy || game == null || (installed != null && !CoopLauncher.IsNewer(installed, release.Tag, ""))) return;
+        Hide();
+        if (UpdateFlow.FromLauncher(release, game) == 0) Close();
+        else Show();
     }
 
     void Browse()
@@ -813,9 +1206,13 @@ class SetupForm : Form
         busy = true;
         Check();
         report.Clear();
+        bar.Reset(); step.ForeColor = Theme.Text;
+        progress = new BuildProgress();
+        SetProgress(0.01, "Starting...");
         bool doBackup = backup.Checked, doShortcut = shortcut.Checked, doFirewall = firewall.Checked;
         Thread t = new Thread(delegate()
         {
+            bool ok = false;
             try
             {
                 Setup.Install(g, doBackup, Say);
@@ -825,14 +1222,20 @@ class SetupForm : Form
                     Say(Setup.Firewall(g, true) ? "Windows Firewall: co-op allowed."
                         : "Windows Firewall was not changed. Allow access when Windows asks.");
                 Say("Done. Ready to play!");
+                ok = true;
                 if (playAfterUpdate) BeginInvoke(new Action(delegate {
                     try { Setup.StartGame(g); Close(); }
-                    catch (Exception e) { Say("Could not launch the game: " + e.Message); }
+                    catch (Exception e) { Say("ERROR: Could not launch the game: " + e.Message); }
                 }));
             }
             catch (UnauthorizedAccessException) { Say("ERROR: Windows denied access. Run the installer as administrator."); }
             catch (Exception e) { Say("ERROR: " + e.Message); }
-            BeginInvoke(new Action(delegate { busy = false; Check(); }));
+            BeginInvoke(new Action(delegate {
+                busy = false; progress = null;
+                if (ok) { SetProgress(1, "Done. Co-op " + Setup.Version + " is ready to play!"); step.ForeColor = Theme.Good; }
+                else bar.Working = false;
+                Check();
+            }));
         });
         t.SetApartmentState(ApartmentState.STA);
         t.Start();
@@ -845,7 +1248,7 @@ class SetupForm : Form
         ProcessStartInfo i = new ProcessStartInfo(Path.Combine(g, Setup.LauncherExe), "--launch \"" + g + "\"");
         i.WorkingDirectory = g;
         try { Process.Start(i); }
-        catch (Exception e) { Say("Could not launch the game: " + e.Message); }
+        catch (Exception e) { Say("ERROR: Could not launch the game: " + e.Message); }
     }
 
     void DoRemove()
@@ -870,6 +1273,6 @@ class SetupForm : Form
     void DoLogs()
     {
         try { Say("Logs saved to your desktop: " + Setup.CollectLogs(Game)); }
-        catch (Exception e) { Say("Logs: " + e.Message); }
+        catch (Exception e) { Say("ERROR: " + e.Message); }
     }
 }

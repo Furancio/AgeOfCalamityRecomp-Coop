@@ -72,6 +72,25 @@ extern "C" void coop_hud_draw(float width, float height) {
     float text = 22 * s;
     dl->AddText(font, text, ImVec2(x + 2 * s, y + 2 * s), IM_COL32(0, 0, 0, 210), f.name);
     dl->AddText(font, text, ImVec2(x, y), friend_color(), f.name);
+    // beside the name: the round trip, then the friend's state (connection lost, menu open) and K.O. count
+    {
+        char info[96];
+        int n = 0;
+        float small = 16 * s, nx = x + ImGui::CalcTextSize(f.name).x * text / ImGui::GetFontSize() + 12 * s;
+        ImU32 tint = IM_COL32(200, 205, 215, 230);
+        if (f.lost) n = snprintf(info, sizeof info, "Connection lost"), tint = IM_COL32(255, 110, 100, 255);
+        else {
+            if (f.ping_ms >= 0) n += snprintf(info + n, sizeof info - n, "%d ms", f.ping_ms);
+            if (f.ping_ms >= 150) tint = IM_COL32(255, 190, 90, 240);
+            if (f.paused) n += snprintf(info + n, sizeof info - n, "%sPaused", n ? "  |  " : "");
+            if (f.ko >= 0) n += snprintf(info + n, sizeof info - n, "%sK.O. %d", n ? "  |  " : "", f.ko);
+        }
+        if (n > 0) {
+            float ny = y + (text - small) / 2;
+            dl->AddText(font, small, ImVec2(nx + 1 * s, ny + 1 * s), IM_COL32(0, 0, 0, 200), info);
+            dl->AddText(font, small, ImVec2(nx, ny), tint, info);
+        }
+    }
     y += text + 5 * s;
     float size = 17 * s, step = 19 * s;
     int hearts = (int)((f.hp_max + 399) / 400), per_row = 10;
@@ -183,8 +202,19 @@ extern "C" void tab_coop(float scale) {
     } else {
         if (role == COOP_HOST) ImGui::Text("Hosting on UDP port %d", p);
         else ImGui::Text("Host: %s, UDP port %d", ip, p);
+        int ping = coop_net_ping();
+        if (ping >= 0) {
+            ImGui::SameLine();
+            ImGui::TextColored(ping < 150 ? GOOD : ACCENT, "   ping %d ms", ping);
+        }
         ImGui::Spacing();
         if (ImGui::Button("Disconnect", ImVec2(220 * scale, 0))) coop_net_stop();
+        ImGui::SameLine();
+        ImGui::BeginDisabled(!coop_net_can_join());
+        if (ImGui::Button("Go to my friend", ImVec2(220 * scale, 0))) coop_net_join_friend();
+        ImGui::EndDisabled();
+        ImGui::SameLine();
+        ImGui::TextDisabled("puts you next to your friend during a mission");
     }
     if (error[0]) ImGui::TextColored(BAD, "%s", error);
 
