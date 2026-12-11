@@ -7,7 +7,7 @@
 
 An experimental online co-op mod for [AgeOfCalamityRecomp](https://github.com/eliasm4r/AgeOfCalamityRecomp).
 
-![Co-op version](https://img.shields.io/badge/CO--OP-v1.0.3-cfa654?style=for-the-badge)
+![Co-op version](https://img.shields.io/badge/CO--OP-v1.0.35-cfa654?style=for-the-badge)
 ![Recomp version](https://img.shields.io/badge/RECOMP-0.5.13-235984?style=for-the-badge)
 ![Game update](https://img.shields.io/badge/GAME-1.3.0-235984?style=for-the-badge)
 ![Status](https://img.shields.io/badge/STATUS-EXPERIMENTAL-bc7049?style=for-the-badge)
@@ -22,7 +22,7 @@ An experimental online co-op mod for [AgeOfCalamityRecomp](https://github.com/el
 
 Play missions together online, each on your own PC with your own camera. The host starts the mission and the guest follows. Both players need the same co-op version and access to the chosen mission and characters in their own saves.
 
-> **Early development:** Co-op v1.0.3 is experimental. The 0.5.13 port and source-only installer still need an end-to-end test on two PCs. Some gameplay elements are not synchronized yet; see below.
+> **Early development:** Co-op v1.0.35 is experimental. The 0.5.13 port and source-only installer still need an end-to-end test on two PCs. Some gameplay elements are not synchronized yet; see below.
 
 ## Getting started
 
@@ -32,6 +32,8 @@ Play missions together online, each on your own PC with your own camera. The hos
 4. Launch the co-op game, open **F1 → Coop**, and connect using the host's address. The guest stays on the map while the host selects and starts the mission.
 
 The **AoC Coop** desktop shortcut checks [GitHub Releases](https://github.com/Furancio/AgeOfCalamityRecomp-Coop/releases) before starting the game and offers **Update**, **Not Now**, or **Skip Update**. The update downloads a release installer, verifies its GitHub-provided SHA-256 digest and rebuilds the mod locally before starting the game. If the check is unavailable, the installed game starts normally. This flow still needs end-to-end verification. Downloads and rebuilding require network access, the original local build files, a compatible toolchain, sufficient RAM and the game to be closed. Starting the co-op executable directly bypasses the update check.
+
+For update ordering, v1.0.35 is treated as an interim v1.0.3.5 fix: v1.0.3 < v1.0.35 < v1.0.4. When publishing v1.0.4, explicitly mark that release as **Latest** on GitHub so the launcher can find it.
 
 ### For developers
 

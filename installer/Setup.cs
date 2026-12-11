@@ -37,6 +37,11 @@ static class Setup
                 CoopLauncher.IsNewer("1.0.2", "v1.0.3", "") &&
                 !CoopLauncher.IsNewer("1.0.2", "v1.0.3", "v1.0.3") &&
                 !CoopLauncher.IsNewer("1.0.3", "v1.0.3", "") &&
+                CoopLauncher.IsNewer("1.0.3", "v1.0.35", "") &&
+                CoopLauncher.IsNewer("1.0.35", "v1.0.4", "") &&
+                !CoopLauncher.IsNewer("1.0.35", "v1.0.3", "") &&
+                !CoopLauncher.IsNewer("1.0.35", "v1.0.35", "") &&
+                !CoopLauncher.IsNewer("1.0.3", "v1.0.35", "v1.0.35") &&
                 !CoopLauncher.IsNewer("1.0.2", "v1.0.2", "") &&
                 CoopLauncher.IsNewer("2026.12.09-0846", "v1.0.2", "");
             File.WriteAllText(args[1], ok ? "PASS" : "FAIL"); return ok ? 0 : 1;
@@ -451,12 +456,24 @@ static class CoopLauncher
 {
     public static string SkipFile { get { return Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "AoC-Coop", "skipped-update.txt"); } }
 
+    public static bool TryVersion(string text, out Version result)
+    {
+        result = null;
+        string normalized = (text ?? "").TrimStart('v', 'V');
+        // The published name 1.0.35 denotes the interim 1.0.3.5 fix, before 1.0.4.
+        if (normalized == "1.0.35") normalized = "1.0.3.5";
+        Version parsed;
+        if (!Version.TryParse(normalized, out parsed)) return false;
+        result = new Version(parsed.Major, parsed.Minor, Math.Max(parsed.Build, 0), Math.Max(parsed.Revision, 0));
+        return true;
+    }
+
     public static bool IsNewer(string installed, string release, string skipped)
     {
         if (String.Equals(release, skipped, StringComparison.Ordinal)) return false;
         Version have, latest;
-        if (String.IsNullOrEmpty(release) || !Version.TryParse(release.TrimStart('v', 'V'), out latest)) return false;
-        return !Version.TryParse((installed ?? "").TrimStart('v', 'V'), out have) || latest > have;
+        if (!TryVersion(release, out latest)) return false;
+        return !TryVersion(installed, out have) || latest > have;
     }
 
     public static int Run(string directory)
@@ -719,10 +736,8 @@ class SetupForm : Form
             try
             {
                 UpdateRelease release = UpdateRelease.Latest();
-                Version current, latest;
-                if (release == null || !Version.TryParse(Setup.Version.TrimStart('v', 'V'), out current) ||
-                    !Version.TryParse(release.Tag.TrimStart('v', 'V'), out latest) || latest <= current) return;
-                if (File.Exists(SkipFile) && File.ReadAllText(SkipFile).Trim() == release.Tag) return;
+                string skipped = File.Exists(SkipFile) ? File.ReadAllText(SkipFile).Trim() : "";
+                if (release == null || !CoopLauncher.IsNewer(Setup.Version, release.Tag, skipped)) return;
                 BeginInvoke(new Action(delegate { OfferUpdate(release); }));
             }
             catch { /* Offline and missing releases leave the installer usable. */ }
@@ -734,9 +749,7 @@ class SetupForm : Form
     void OfferUpdate(UpdateRelease release)
     {
         string installed = Game == null ? null : Setup.InstalledVersion(Game);
-        Version have, latest;
-        if (installed != null && Version.TryParse(installed.TrimStart('v', 'V'), out have) &&
-            Version.TryParse(release.Tag.TrimStart('v', 'V'), out latest) && have >= latest) return;
+        if (installed != null && !CoopLauncher.IsNewer(installed, release.Tag, "")) return;
         using (UpdateDialog dialog = new UpdateDialog(release.Tag))
         {
             DialogResult choice = dialog.ShowDialog(this);

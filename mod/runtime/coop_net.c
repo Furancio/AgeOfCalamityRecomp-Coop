@@ -2761,6 +2761,57 @@ static void groups_frame(Cpu *c) {
     }
 }
 
+// A soldier at 0 health whose K.O. was never registered (seen in a 500 K.O. mission: one at 0/300 kept its squad
+// standing, so the mission sent nobody else and stopped at 469). The shared health puts a soldier at 0 and replays a hit
+// twice at most; when that fails it stays there. After 5 s it is taken off the way the game does it, and its K.O. counts
+// here unless it was counted already.
+static void zombies_frame(Cpu *c) {
+    static uint64_t since[KO_IDS], checked;
+    static unsigned logged;
+    uint32_t max_id = 0, me = 0;
+    uint64_t t = now_ms(), records = ko_records(&max_id);
+    if (t - checked < 250 || !records || !ko_my_unit(&me) || me >= max_id) return;
+    checked = t;
+    unsigned finished = 0;
+    for (uint32_t id = 0; id < max_id && finished < 4; id++) {
+        uint64_t rec = records + 0x6cull * id;
+        const uint8_t *r = (const uint8_t *)(uintptr_t)rec;
+        uint32_t own;
+        uint16_t g, rank;
+        float hp, max;
+        memcpy(&own, r, 4), memcpy(&g, r + 0xa, 2), memcpy(&rank, r + 0xc, 2), memcpy(&hp, r + 0x44, 4), memcpy(&max, r + 0x4c, 4);
+        uint64_t group = own == id && g < GROUPS && rank < 32 ? group_record(g) : 0;
+        int zombie = group && max > 0 && max < 1000 && hp <= 0 && !(r[0x50] & 1) &&
+                     (guest_u32(group + 0x18) & (1u << rank)) && (guest_u32(group + 0x20) & (1u << rank));
+        if (!zombie) { since[id] = 0; continue; }
+        if (!since[id]) since[id] = t;
+        if (t - since[id] < 5000) continue;
+        since[id] = 0, finished++;
+        int credit = !g_ko_counted[id];
+        Cpu saved = *c;
+        uint64_t info = (c->sp - 0x1000) & ~0xfull;
+        memset((void *)(uintptr_t)info, 0, 0x40);
+        c->sp = info - 0x40;
+        c->x[0] = id, c->x[1] = credit ? me : max_id, c->x[2] = credit ? info : 0, c->x[3] = credit ? 0 : 1;
+        g_ko_crediting = credit;
+        f_70006b41c0(c);
+        g_ko_crediting = 0;
+        c->x[0] = mem_q(mem_q(0x700277ca80ull) + 0x18) + 0x390ull * id + 0xc8f10;
+        f_70006b6990(c);
+        *(uint16_t *)(uintptr_t)(rec + 0xe) = 0xc8, *(uint16_t *)(uintptr_t)(rec + 0x1c) = 0xc8;
+        c->x[0] = id;
+        f_70006b6b00(c);
+        c->x[0] = id, c->x[1] = 1, c->x[2] = 1;
+        f_70006b9130(c);
+        *c = saved;
+        reinforce(c, g, rank);
+        g_ko_counted[id] = 1;
+        g_ko_done[g] |= 1u << rank, g_ko_done_ms[g][rank] = (uint32_t)t;
+        if (logged < 200) logged++, rt_log("coop-ko: soldier %u (group %u rank %u) stood at 0 health without falling: taken off (%s, total here %u)",
+                                           id, g, rank, credit ? "counted here" : "already counted", ko_total());
+    }
+}
+
 // On by default (ACR_COOP_ANIM_FIX=0 turns it off). Seen in a test: the stand-in's pose froze while it kept sliding along with the
 // friend. If the stand-in's animation clock (component +0x34, one per game frame) has not moved for 150 ms while the
 // friend is being followed, the motion is started again.
@@ -2812,6 +2863,7 @@ void coop_motion_frame(Cpu *c) {
     try_true_solo_spawn(c);
     ko_frame(c);
     groups_frame(c);
+    zombies_frame(c);
     squads_frame(c);
     g_motion_frames++;
     if (g_solo_stand_obj && mem_q(g_solo_stand_obj) == g_solo_stand_vt && now_ms() - g_solo_remote_ms < 500 && !ally_smoothing_enabled())
