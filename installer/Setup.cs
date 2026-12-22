@@ -41,6 +41,9 @@ static class Setup
                 CoopLauncher.IsNewer("1.0.3", "v1.0.35", "") &&
                 CoopLauncher.IsNewer("1.0.35", "v1.0.4", "") &&
                 CoopLauncher.IsNewer("1.0.4", "v1.0.5", "") &&
+                CoopLauncher.IsNewer("1.0.5", "v1.0.6", "") &&
+                !CoopLauncher.IsNewer("1.0.6", "v1.0.6", "") &&
+                !CoopLauncher.IsNewer("1.0.5", "v1.0.6", "v1.0.6") &&
                 !CoopLauncher.IsNewer("1.0.5", "v1.0.5", "") &&
                 !CoopLauncher.IsNewer("1.0.4", "v1.0.5", "v1.0.5") &&
                 !CoopLauncher.IsNewer("1.0.35", "v1.0.3", "") &&
@@ -147,8 +150,8 @@ static class Setup
             if (found != BuildId) return "Unsupported game version. Version 1.3.0 is required.";
             // le mod est compilé pour un recomp précis : <recomp>\VERSION, deux dossiers au-dessus de dist\AgeOfCalamityRecomp
             string version = Path.GetFullPath(Path.Combine(dir, "..\\..\\VERSION"));
-            if (File.Exists(version) && File.ReadAllText(version).Trim() != "0.5.13")
-                return "Recomp 0.5.13 is required (found: " + File.ReadAllText(version).Trim() + "). Please update it first.";
+            if (File.Exists(version) && File.ReadAllText(version).Trim() != "0.6.0")
+                return "Recomp 0.6.0 is required (found: " + File.ReadAllText(version).Trim() + "). Please update it first.";
             return null;
         }
         catch (Exception e) { return e.Message; }
@@ -284,7 +287,7 @@ static class Setup
     {
         string recomp = Path.GetFullPath(Path.Combine(game, "..", ".."));
         string python = Path.Combine(recomp, "python", "python.exe");
-        if (!File.Exists(python)) throw new Exception("Recomp's bundled Python was not found. Select a complete Recomp 0.5.13 installation.");
+        if (!File.Exists(python)) throw new Exception("Recomp's bundled Python was not found. Select a complete Recomp 0.6.0 installation.");
         string scratch = Path.Combine(Path.GetTempPath(), "AoCCoop-local-build-" + Guid.NewGuid().ToString("N"));
         Directory.CreateDirectory(scratch);
         try
@@ -718,9 +721,9 @@ sealed class BuildProgress
                 if (l.Contains("Verified")) Step = "Checking your Recomp files...";
                 else if (l.Contains("Compiling main_")) { generated++; Step = "Building game code  (" + Math.Min(generated, Generated) + " / " + Generated + ")"; }
                 else if (l.EndsWith("clang.exe")) clang++;
-                int extra = Math.Max(0, clang - generated);   // le module coop (6 fichiers) puis l'édition de liens
-                if (generated >= Generated && extra > 0) Step = extra >= 7 ? "Linking the executable..." : "Building the co-op module...";
-                double part = 0.06 + 0.66 * Math.Min(1.0, generated / (double)Generated) + 0.18 * Math.Min(1.0, extra / 7.0);
+                int extra = Math.Max(0, clang - generated);   // le module coop (5 fichiers) puis l'édition de liens
+                if (generated >= Generated && extra > 0) Step = extra >= 6 ? "Linking the executable..." : "Building the co-op module...";
+                double part = 0.06 + 0.66 * Math.Min(1.0, generated / (double)Generated) + 0.18 * Math.Min(1.0, extra / 6.0);
                 Value = Math.Max(Value, Math.Min(0.89, part));
             }
         }
@@ -1023,7 +1026,7 @@ class SetupForm : Form
         report.Font = new Font("Consolas", 8.5f); report.BorderStyle = BorderStyle.FixedSingle; content.Controls.Add(report);
 
         // Aide, à la place des détails quand ceux-ci sont cachés
-        Add(content, how, "Both players need game 1.3.0, Recomp 0.5.13 and the same co-op version. Launch co-op, open F1 > Coop, " +
+        Add(content, how, "Both players need game 1.3.0, Recomp 0.6.0 and the same co-op version. Launch co-op, open F1 > Coop, " +
             "connect through a VPN (the host shares their address), then the host starts a mission from the map.", 40, 538, 520, 52);
         how.ForeColor = Theme.Muted; how.Font = Theme.Ui(8.5f, FontStyle.Regular);
         Btn(content, logs, "EXPORT LOGS", 40, 608, 130, 32, FlatButton.Kind.Secondary, DoLogs);

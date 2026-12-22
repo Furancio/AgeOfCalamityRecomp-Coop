@@ -1,11 +1,11 @@
 {
-  "recomp_version": "0.5.13",
+  "recomp_version": "0.6.0",
   "files": {
     "runtime/dispatch.c": {
-      "before": "b7b8545bac500c053a722d492c7160d94c310fe359978fd4824d75e9c07fc9bd",
-      "after": "c29211b6071c76e318e969c6681940d1718a41f95af85dcdd93568c2210c2d29",
-      "before_lf": "b7b8545bac500c053a722d492c7160d94c310fe359978fd4824d75e9c07fc9bd",
-      "after_lf": "c29211b6071c76e318e969c6681940d1718a41f95af85dcdd93568c2210c2d29"
+      "before": "4468ee66c20d8aa3b29b2d7ca6f660f9ae301fce612e56ddaad4513c5134727d",
+      "after": "03a09f465789ab8e7d51aa8c981e58ccd4efb8f568f8824bca80db3f783c1d96",
+      "before_lf": "4468ee66c20d8aa3b29b2d7ca6f660f9ae301fce612e56ddaad4513c5134727d",
+      "after_lf": "03a09f465789ab8e7d51aa8c981e58ccd4efb8f568f8824bca80db3f783c1d96"
     },
     "runtime/ov_input.c": {
       "before": "a324e6d479084cf175184892fcdb90df95a9b9320f59df1f22166e8ad4454a77",
@@ -14,22 +14,10 @@
       "after_lf": "6d718f39927faf75fdb80d7727eb11666061088436bd5bc279c56a050fa2e222"
     },
     "runtime/ui/menu.cpp": {
-      "before": "5d7d44bda1d0b8294b827d8f4693a90ec5b98e6d5f9d130154abd0cf2586857e",
-      "after": "2c509371c244a71591fa7dd66ea5705ad7176ae59f9e891bf1f1af7446854a9f",
-      "before_lf": "5d7d44bda1d0b8294b827d8f4693a90ec5b98e6d5f9d130154abd0cf2586857e",
-      "after_lf": "2c509371c244a71591fa7dd66ea5705ad7176ae59f9e891bf1f1af7446854a9f"
-    },
-    "runtime/ui/menu.h": {
-      "before": "678969d4a1112f7b0df61fa7248e4e8187e2114e1202f1f8f9edc7ac5191b0d3",
-      "after": "1c5115e445a2c7c1ae0b7f3c72dc112f71b1d96ce34c6baddf3b7e2d19e5ac49",
-      "before_lf": "678969d4a1112f7b0df61fa7248e4e8187e2114e1202f1f8f9edc7ac5191b0d3",
-      "after_lf": "1c5115e445a2c7c1ae0b7f3c72dc112f71b1d96ce34c6baddf3b7e2d19e5ac49"
-    },
-    "runtime/ui/menu_win.cpp": {
-      "before": "b79a77b7ff3fb59fd0e6e4c92f6716105a3be16cd5fb50818cc7d5832a6476f7",
-      "after": "01597382d74544104eca22fe36ee7f570599dd82b1fe630e1f47c182fbaf47b9",
-      "before_lf": "b79a77b7ff3fb59fd0e6e4c92f6716105a3be16cd5fb50818cc7d5832a6476f7",
-      "after_lf": "01597382d74544104eca22fe36ee7f570599dd82b1fe630e1f47c182fbaf47b9"
+      "before": "510f3fefd2bc1e2a5993d7ebf219df3bcef1f4f80c03f32b9f565e0807ac7442",
+      "after": "246236fea808823020a1490f0e3c69a868dcb3025401e00663dbbb897f6b1d63",
+      "before_lf": "510f3fefd2bc1e2a5993d7ebf219df3bcef1f4f80c03f32b9f565e0807ac7442",
+      "after_lf": "246236fea808823020a1490f0e3c69a868dcb3025401e00663dbbb897f6b1d63"
     },
     "build/win/generated/main/main_0001.c": {
       "before": "e94f8bd5ba2b576dfc33e8776385e37f9381f277839c12de41d236df05d820af",
@@ -122,10 +110,10 @@
       "after_lf": "66eb0c25cbabd924859db2a00b141a5a3b6ce1aeda04ab7bcda01cc7e23392be"
     },
     "build/win/generated/main/main_0287.c": {
-      "before": "fc1c4d5382b630b29f1dd54163a46a6f91088ef7bfd9cfd38998035f9783f67e",
-      "after": "0997b1901a6dcdf916b2e66c6d924dfbaa15ba9e781d5f443c81fff58478b781",
-      "before_lf": "fc1c4d5382b630b29f1dd54163a46a6f91088ef7bfd9cfd38998035f9783f67e",
-      "after_lf": "0997b1901a6dcdf916b2e66c6d924dfbaa15ba9e781d5f443c81fff58478b781"
+      "before": "851b515e4b35616bba645577bcf7f009bef1a50d3b433b3c948f70a1ca55a504",
+      "after": "1dc2db3030689d78c6d83b79133326f2dc88dfe6aa3416fd0d29b15f3a06dee8",
+      "before_lf": "851b515e4b35616bba645577bcf7f009bef1a50d3b433b3c948f70a1ca55a504",
+      "after_lf": "1dc2db3030689d78c6d83b79133326f2dc88dfe6aa3416fd0d29b15f3a06dee8"
     },
     "build/win/generated/main/main_0288.c": {
       "before": "7387ae4b1378a67589269afbf24d550abea2e50dc14bd8f5d1173f69a3654237",

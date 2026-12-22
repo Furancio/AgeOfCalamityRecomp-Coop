@@ -15,12 +15,12 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))  # Recomp's embedded Py
 from apply_patch import apply
 
 REPO = Path(__file__).resolve().parents[1]
-EXPECTED = "0.5.13"
+EXPECTED = "0.6.0"
 BUILD_ID = bytes.fromhex("C3CF52BF2B05D731")
-RUNTIME_SOURCE = ("dispatch.c", "ov_input.c", "ui/menu.cpp", "ui/menu_win.cpp",
+RUNTIME_SOURCE = ("dispatch.c", "ov_input.c", "ui/menu.cpp",
                   "coop_net.c", "ui/coop_tab.cpp")
 REPLACEMENTS = {"dispatch.o": "dispatch.c", "ov_input.o": "ov_input.c",
-                "ui/menu.o": "ui/menu.cpp", "ui/menu_win.o": "ui/menu_win.cpp"}
+                "ui/menu.o": "ui/menu.cpp"}
 
 def fail(message):
     raise RuntimeError(message)
@@ -44,7 +44,7 @@ def require_memory(min_gib):
 
 def validate(root, manifest):
     if not (root / "VERSION").is_file() or (root / "VERSION").read_text().strip() != EXPECTED:
-        fail("Recomp 0.5.13 source installation is required (select its root folder).")
+        fail("Recomp 0.6.0 source installation is required (select its root folder).")
     game = root / "dist/AgeOfCalamityRecomp"
     if not (game / "AgeOfCalamityRecomp.exe").is_file():
         fail("The original Recomp executable was not found in dist/AgeOfCalamityRecomp.")
@@ -55,7 +55,7 @@ def validate(root, manifest):
     for rel, hashes in manifest["files"].items():
         path = root / rel
         if not path.is_file() or normalized_hash(path) != hashes["before_lf"]:
-            fail(f"Clean Recomp source does not match the supported 0.5.13 build: {rel}")
+            fail(f"Clean Recomp source does not match the supported 0.6.0 build: {rel}")
     for rel in ("build/win/lib/libacr_guest.a", "build/win/host.ninja", "build/win/guest.ninja"):
         if not (root / rel).is_file():
             fail(f"Recomp build artifact missing: {rel}. Build the original Recomp first.")
@@ -139,11 +139,11 @@ def build(root, scratch, manifest, clang, ar, output):
     # Forward slashes are important: lld's response-file parser treats backslashes as escapes.
     response = scratch / "link.rsp"
     response.write_text("\n".join('"' + x.as_posix() + '"' for x in linker_inputs) + "\n", encoding="utf-8")
-    libraries = ["-lpsapi", "-lbcrypt", "-lvulkan-1", "-luser32", "-lgdi32", "-ldwmapi", "-limm32",
+    libraries = ["-lpsapi", "-lbcrypt", root / "build/win/host/libvulkan-1-delay.a", "-Wl,-Xlink=-delayload:vulkan-1.dll", "-luser32", "-lgdi32", "-ldwmapi", "-limm32",
                  "-lwinmm", "-lole32", "-lshell32", "-luuid", "-lSDL3", "-lopus", "-l:libvpx.a",
                  "-l:libstdc++.a", "-l:libwinpthread.a", "-lws2_32"]
     built = scratch / "AgeOfCalamityRecomp-coop.exe"
-    run([clang, "-fuse-ld=lld", "-Wl,--stack,16777216", "@" + str(response), *libraries, "-o", built])
+    run([clang, "-fuse-ld=lld", "-Wl,--threads=1,--stack,16777216", "@" + str(response), *libraries, "-o", built])
     if not built.is_file() or built.stat().st_size < 1_000_000: fail("Linker did not produce the expected executable.")
     shutil.copy2(built, output)
     print("[build] Built:", output, flush=True)
